@@ -90,6 +90,13 @@ def load() -> dict:
                 f.write_text(json.dumps(user, ensure_ascii=False, indent=2), encoding="utf-8")
             except OSError:
                 pass
+        if user.get("whisper_model") in ("medium", "large-v3") and not user.get("model_migrated"):
+            # Бұрын жүктеу қатып қалғанда уақытша қойылған: енді қазақшаны жақсырақ әрі жылдам танитын turbo
+            user["whisper_model"], user["model_migrated"] = "auto", True
+            try:
+                f.write_text(json.dumps(user, ensure_ascii=False, indent=2), encoding="utf-8")
+            except OSError:
+                pass
         for k, v in user.items():
             if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 cfg[k].update(v)

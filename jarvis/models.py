@@ -14,8 +14,10 @@ REPOS = {
     "tiny": "Systran/faster-whisper-tiny", "base": "Systran/faster-whisper-base",
     "small": "Systran/faster-whisper-small", "medium": "Systran/faster-whisper-medium",
     "large-v2": "Systran/faster-whisper-large-v2", "large-v3": "Systran/faster-whisper-large-v3",
+    "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
 }
-SIZES_MB = {"tiny": 75, "base": 145, "small": 484, "medium": 1530, "large-v2": 3090, "large-v3": 3090}
+SIZES_MB = {"tiny": 75, "base": 145, "small": 484, "medium": 1530, "large-v2": 3090, "large-v3": 3090,
+            "large-v3-turbo": 1620, "turbo": 1620}
 PATTERNS = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
 
 

@@ -35,15 +35,9 @@ def add_cuda_dlls() -> None:
 
 def pick_model(cfg: dict, device: str) -> str:
     m = cfg["whisper_model"]
-    if m == "kazakh":  # kazakh_model.bat орнатқан қазақша модель
-        from .config import DATA
-        path = DATA / "models" / "whisper-kk"
-        if (path / "model.bin").exists():
-            return str(path)
-        log.warning("kazakh model not installed (run kazakh_model.bat); using the standard model")
-        m = "auto"
-    if m == "auto":  # видеокарта болса — қазақшаны әлдеқайда жақсы танитын үлкен модель
-        return "large-v3" if device == "cuda" else "small"
+    if m == "auto":
+        # Видеокартада — large-v3-turbo: қазақша сынақта large-v3-тен кем емес, ал 6–8 есе жылдам
+        return "large-v3-turbo" if device == "cuda" else "small"
     return m
 
 

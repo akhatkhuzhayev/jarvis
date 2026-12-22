@@ -28,7 +28,7 @@ def test_gpu_without_cublas_falls_back_to_cpu(monkeypatch):
     from jarvis.stt import STT
     stt = STT(dict(DEFAULTS))
     assert stt.device == "cpu"
-    assert made == [("large-v3", "cuda", "float16"), ("small", "cpu", "int8")]
+    assert made == [("large-v3-turbo", "cuda", "float16"), ("small", "cpu", "int8")]
     assert stt.transcribe(np.zeros(16000, np.float32)) == ("", "kk")
 
 
