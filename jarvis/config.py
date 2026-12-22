@@ -16,7 +16,9 @@ DEFAULTS: dict = {
     "wake_words": ["джарвис", "жарвис", "джервис", "жарбис", "чарвис", "джарвіс", "jarvis", "jervis", "djarvis"],
     "follow_up_seconds": 8,       # жауаптан кейін ояту сөзінсіз тыңдайтын уақыт
     # Дауысты тану
-    "whisper_model": "auto",      # auto: видеокарта болса medium, әйтпесе small; немесе tiny/base/small/medium/large-v3
+    "whisper_model": "auto",      # auto: видеокарта болса large-v3 (қазақшаны ең жақсы таниды), әйтпесе small
+    "stt_language": "auto",       # auto — тілді өзі анықтайды; "kk" — әрқашан қазақша тану (ең дәл, егер тек қазақша сөйлесеңіз)
+    "kk_bias": 2.5,               # auto режимде қазақшаға басымдық (1 — басымдықсыз)
     "whisper_device": "auto",     # auto/cpu/cuda
     "languages": ["kk", "ru", "en"],
     "default_language": "kk",

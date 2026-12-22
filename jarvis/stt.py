@@ -34,7 +34,7 @@ def add_cuda_dlls() -> None:
 def pick_model(cfg: dict, device: str) -> str:
     m = cfg["whisper_model"]
     if m == "auto":  # видеокарта болса — қазақшаны әлдеқайда жақсы танитын үлкен модель
-        return "medium" if device == "cuda" else "small"
+        return "large-v3" if device == "cuda" else "small"
     return m
 
 
@@ -69,7 +69,7 @@ class STT:
                 log.info("whisper %s on cuda (float16)", name)
                 self.model = WhisperModel(name, device="cuda", compute_type="float16")
                 # Видеокарта кітапханалары (cublas64_12.dll т.б.) тек алғашқы тануда жүктеледі: қазір тексереміз
-                list(self.model.transcribe(np.zeros(16000, np.float32), language="kk")[0])
+                list(self.model.transcribe(np.zeros(16000, np.float32), language="kk")[0])  # noqa
                 self.device = "cuda"
             except Exception as e:
                 log.warning("GPU unavailable (%s); using CPU", e)
@@ -81,22 +81,54 @@ class STT:
             self.device = "cpu"
 
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> tuple[str, str]:
-        """(мәтін, тіл). Тіл рұқсат етілгендердің бірі болмаса, әдепкі тілмен қайта танылады."""
+        """(мәтін, тіл). Тіл тек рұқсат етілгендердің (kk/ru/en) ішінен таңдалады, қазақшаға басымдық беріледі."""
         audio = np.clip(np.nan_to_num(audio.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0), -1.0, 1.0)
-        text, lang, bad = self._run(audio, language)
-        if language is None and lang not in self.cfg["languages"]:
-            text, lang, bad = self._run(audio, self.cfg["default_language"])
+        forced = self.cfg.get("stt_language", "auto")
+        if language is None and forced in self.cfg["languages"]:
+            language = forced
+        if language is None:
+            try:
+                _, _, probs = self.model.detect_language(audio)
+                language = choose_language(probs, self.cfg["languages"], self.cfg.get("kk_bias", 2.5),
+                                           self.cfg["default_language"])
+            except Exception as e:
+                log.warning("language detection failed: %s", e)
+                language = self.cfg["default_language"]
+        text, bad = self._run(audio, language)
         if bad or not any(ch.isalpha() for ch in text) or any(h in text.lower() for h in HALLUCINATIONS):
             log.info("ignored (silence/noise): %r", text)
-            return "", lang
-        return text, lang
+            return "", language
+        return text, language
 
     def _run(self, audio, language):
         segs, info = self.model.transcribe(
             audio, language=language, beam_size=5, vad_filter=False, condition_on_previous_text=False,
-            initial_prompt="Джарвис, Jarvis.", temperature=0.0,
+            initial_prompt=PROMPTS.get(language, PROMPTS["en"]), temperature=(0.0, 0.2, 0.4),
+            hotwords="Джарвис Jarvis",
         )
         segs = list(segs)
         text = " ".join(s.text.strip() for s in segs).strip()
         bad = not segs or all(s.no_speech_prob > 0.85 for s in segs)
-        return text, (language or info.language), bad
+        return text, bad
+
+
+# Whisper-ге «қандай сөздер күтілетінін» көрсететін мысалдар: дұрыс жазылу мен қазақ әріптерін (қ, ә, ұ, ң…) жақсартады
+PROMPTS = {
+    "kk": "Джарвис, блокнотты аш. Хромды аш. Телеграмды жап. Дыбысты қос, музыканы тоқтат. "
+          "Сағат қанша? Ауа райы қандай? Жүктеулер қалтасын аш. Компьютерді өшір. Иә, сэр. Рақмет.",
+    "ru": "Джарвис, открой блокнот. Включи музыку. Сколько времени? Какая погода? Выключи компьютер. Да, сэр.",
+    "en": "Jarvis, open Notepad. Play some music. What time is it? What's the weather? Shut down the computer. Yes, sir.",
+}
+
+
+def choose_language(probs: list[tuple[str, float]], allowed: list[str], kk_bias: float, default: str) -> str:
+    """Whisper қазақшаны жиі орыс/татар/өзбек деп қателеседі: тек рұқсат етілген тілдерді салыстырып,
+    қазақшаның ықтималдығын kk_bias есе күшейтеміз. Мысалы kk=0.2, ru=0.45 → 0.2×2.5=0.5 > 0.45 → kk.
+    Татар, башқұрт, өзбек, қырғыз ықтималдығы да қазақшаға қосылады (дыбысы ұқсас)."""
+    p = dict(probs)
+    turkic = sum(p.get(x, 0.0) for x in ("tt", "ba", "uz", "ky", "tk", "az"))
+    score = {lang: p.get(lang, 0.0) for lang in allowed}
+    if "kk" in score:
+        score["kk"] = (score["kk"] + turkic) * kk_bias
+    best = max(score, key=score.get)
+    return best if score[best] > 0 else default
