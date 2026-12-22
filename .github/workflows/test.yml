@@ -13,3 +13,24 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
+  install-bat:
+    # install.bat кириллица, бос орын және сызықша бар қалтада (OneDrive жұмыс үстелі сияқты) жұмыс істей ме
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: copy to a Cyrillic path
+        shell: pwsh
+        run: |
+          $d = "C:\Тест папка — Личное\JARVIS"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item -Recurse -Force * $d
+      - name: run install.bat
+        shell: cmd
+        run: |
+          cd /d "C:\Тест папка — Личное\JARVIS"
+          call install.bat < nul
+          if not exist .venv\Scripts\python.exe exit /b 1
+          .venv\Scripts\python.exe -c "import faster_whisper, sounddevice, webrtcvad, edge_tts, pygame, keyboard, pycaw, keyring, jarvis.app, jarvis.diagnose; print('IMPORT OK')"
