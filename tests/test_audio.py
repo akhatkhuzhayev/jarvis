@@ -22,3 +22,12 @@ def test_clicks_and_too_short_are_ignored():
 def test_long_speech_is_cut_at_max():
     out = run([S] * 800, max_ms=6000)
     assert len(out) == 4
+
+
+def test_48khz_microphone_is_resampled_to_16khz():
+    import numpy as np
+    from jarvis.audio import Mic
+    m = Mic()
+    m.src_rate = 48000
+    m._cb(np.zeros(1440, np.int16).tobytes(), 1440, None, None)
+    assert len(m.q.get_nowait()) == FRAME * 2

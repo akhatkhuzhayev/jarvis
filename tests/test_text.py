@@ -16,6 +16,14 @@ def test_wake_word_variants_and_command():
     assert split_wake("музыканы қос", W) == (False, "")
 
 
+def test_wake_word_fuzzy_whisper_spellings():
+    for heard in ("Жарвыс, браузерді аш", "Джарвыс браузерді аш", "Жарбыс браузерді аш", "Чарвис, браузерді аш",
+                  "Djarvis браузерді аш", "Jarviz, браузерді аш", "Джаррвис браузерді аш", "Жарвиз браузерді аш"):
+        assert split_wake(heard, W) == (True, "браузерді аш"), heard
+    for other in ("Жарайды, рахмет", "Жаңалықтар қандай", "Чарльз келді", "Жарыс болады", "Сервис жұмыс істемейді", "Жасыл түс"):
+        assert split_wake(other, W)[0] is False, other
+
+
 def test_language_detection():
     assert detect_lang("Дайын, сэр. Браузер ашылды.") == "kk"
     assert detect_lang("Қайырлы таң, сэр.") == "kk"

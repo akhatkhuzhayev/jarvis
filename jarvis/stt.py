@@ -33,6 +33,7 @@ class STT:
         if language is None and lang not in self.cfg["languages"]:
             text, lang, bad = self._run(audio, self.cfg["default_language"])
         if bad or any(h in text.lower() for h in HALLUCINATIONS):
+            log.info("ignored (silence/noise): %r", text)
             return "", lang
         return text, lang
 
@@ -43,5 +44,5 @@ class STT:
         )
         segs = list(segs)
         text = " ".join(s.text.strip() for s in segs).strip()
-        bad = not segs or all(s.no_speech_prob > 0.6 for s in segs)
+        bad = not segs or all(s.no_speech_prob > 0.85 for s in segs)
         return text, (language or info.language), bad

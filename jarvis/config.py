@@ -30,7 +30,8 @@ DEFAULTS: dict = {
     "hud": True,
     "hud_corner": "bottom-right",  # top-left/top-right/bottom-left/bottom-right
     "hud_size": 150,
-    "hotkey": "ctrl+alt+j",       # ояту сөзінсіз тыңдауды бастау
+    "hotkey": "ctrl+alt+j",
+    "show_heard": True,           # ояту сөзі танылмаса, не естігенін шеңбер астында көрсету       # ояту сөзінсіз тыңдауды бастау
     "conversation_reset_minutes": 10,
 }
 

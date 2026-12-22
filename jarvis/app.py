@@ -167,6 +167,8 @@ class Jarvis:
             has_wake, cmd = split_wake(text, self.cfg["wake_words"])
             log.info("heard (%s, awake=%s): %s", lang, awake, text)
             if not has_wake and not awake:
+                if self.cfg.get("show_heard", True):
+                    self.hud and self.hud.show("Естідім: " + text, 3)
                 continue
             if lang not in self.cfg["languages"]:
                 lang = self.cfg["default_language"]

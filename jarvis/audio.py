@@ -63,9 +63,13 @@ class Mic:
         self.level = 0.0                 # HUD үшін дыбыс деңгейі
         self.segmenter = Segmenter(lambda f: self.vad.is_speech(f, RATE))
         self._stream = None
+        self.src_rate = RATE
 
     def _cb(self, indata, frames, t, status):
         b = bytes(indata)
+        if self.src_rate != RATE:  # микрофон 16 кГц қолдамаса: 48/44.1 кГц → 16 кГц
+            x = np.frombuffer(b, np.int16).astype(np.float32)
+            b = np.interp(np.linspace(0, len(x) - 1, FRAME), np.arange(len(x)), x).astype(np.int16).tobytes()
         self.level = float(np.abs(np.frombuffer(b, np.int16)).mean() / 3000)
         if not self.muted.is_set():
             try:
@@ -75,8 +79,14 @@ class Mic:
 
     def start(self) -> None:
         import sounddevice as sd
-        self._stream = sd.RawInputStream(samplerate=RATE, blocksize=FRAME, dtype="int16", channels=1,
-                                         device=self.device, callback=self._cb)
+        try:
+            self._stream = sd.RawInputStream(samplerate=RATE, blocksize=FRAME, dtype="int16", channels=1,
+                                             device=self.device, callback=self._cb)
+        except Exception:
+            # кейбір микрофондар (WASAPI) тек өз жиілігінде ашылады
+            self.src_rate = int(sd.query_devices(self.device, "input")["default_samplerate"])
+            self._stream = sd.RawInputStream(samplerate=self.src_rate, blocksize=self.src_rate * FRAME_MS // 1000,
+                                             dtype="int16", channels=1, device=self.device, callback=self._cb)
         self._stream.start()
 
     def mute(self, on: bool) -> None:

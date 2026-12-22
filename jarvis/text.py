@@ -1,6 +1,7 @@
 """Мәтінмен жұмыс: ояту сөзін табу, тілді анықтау, растау жауабын түсіну, сөйлемге бөлу."""
 from __future__ import annotations
 
+import difflib
 import re
 
 KK_LETTERS = set("әғқңөұүһіӘҒҚҢӨҰҮҺІ")
@@ -11,6 +12,38 @@ def normalize(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s'-]", " ", s.lower())).strip()
 
 
+_SKEL = str.maketrans({
+    "д": "d", "ж": "j", "ч": "j", "щ": "j", "ш": "j", "а": "a", "ә": "a", "я": "a", "р": "r", "в": "v", "б": "v", "у": "v",
+    "и": "i", "і": "i", "ы": "i", "е": "i", "э": "i", "й": "i", "ё": "i", "с": "s", "з": "s", "ц": "s", "к": "k", "қ": "k",
+    "о": "o", "ө": "o", "x": "k", "c": "s", "z": "s", "y": "i", "e": "i", "w": "v", "b": "v", "g": "j", "h": "", "ь": "", "ъ": "",
+    "'": "", "-": "",
+})
+
+
+def skeleton(word: str) -> str:
+    """Сөздің «дыбыстық қаңқасы»: кириллица/латын, ұқсас дыбыстар бір әріпке келтіріледі.
+
+    Джарвис, Жарвыс, Джервис, Jarvis, Djarvis, Чарвис → бәрі "jarvis" немесе соған өте жақын.
+    """
+    sk = word.lower().translate(_SKEL)
+    sk = sk.replace("dj", "j").replace("dz", "j").replace("ch", "j").replace("sh", "j")
+    return re.sub(r"(.)\1+", r"\1", sk)  # қос әріптер: «джаррвис» → «jarvis»
+
+
+def is_wake(word: str, wake_words: list[str]) -> bool:
+    lw = word.lower()
+    if any(lw == ww or lw.startswith(ww) for ww in wake_words):
+        return True
+    sk = skeleton(lw)
+    if len(sk) < 5 or "v" not in sk[2:5]:  # «Жарыс», «Жасыл» сияқты сөздерде «в/б» дыбысы жоқ
+        return False
+    # септік жалғауы болса да («Джарвиске», «Джарвисім») алдыңғы бөлігін салыстырамыз
+    for cand in {sk, sk[:6], sk[:7]}:
+        if difflib.SequenceMatcher(None, cand, "jarvis").ratio() >= 0.8:
+            return True
+    return False
+
+
 def split_wake(text: str, wake_words: list[str]) -> tuple[bool, str]:
     """Мәтінде ояту сөзі бар ма; бар болса, одан кейінгі бөлігі (команда) қайтарылады.
 
@@ -18,12 +51,9 @@ def split_wake(text: str, wake_words: list[str]) -> tuple[bool, str]:
     Ояту сөзі сөйлемнің басында немесе алғашқы үш сөздің ішінде болуы керек:
     әңгіме арасында «Джарвис туралы кино» десеңіз, ол оянбайды.
     """
-    words = _WORD.findall(text)
-    for i, w in enumerate(words[:3]):
-        lw = w.lower()
-        if any(lw == ww or lw.startswith(ww) for ww in wake_words):
-            # бастапқы мәтіннен ояту сөзінен кейінгі бөлікті кесіп аламыз (тыныс белгілерін сақтап)
-            m = list(re.finditer(_WORD, text))[i]
+    matches = list(_WORD.finditer(text))
+    for m in matches[:3]:
+        if is_wake(m.group(0), wake_words):
             rest = text[m.end():].lstrip(" ,.!?:;—-")
             return True, rest.strip()
     return False, ""
