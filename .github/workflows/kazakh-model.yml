@@ -38,13 +38,12 @@ jobs:
           import numpy as np
           from faster_whisper import WhisperModel
           from jarvis.stt import pick_model, PROMPTS
-          for name, path in [("small", "small"), ("kazakh", pick_model({"whisper_model": "kazakh"}, "cpu"))]:
-              m = WhisperModel(path, device="cpu", compute_type="int8")
+          for name, path, ct in [("kz-f32", pick_model({"whisper_model": "kazakh"}, "cpu"), "float32"),
+                                 ("large3", "large-v3", "int8"), ("turbo", "large-v3-turbo", "int8")]:
+              m = WhisperModel(path, device="cpu", compute_type=ct)
               for f in ("kk.raw", "kk2.raw"):
                   audio = np.fromfile(f, np.int16).astype(np.float32) / 32768
-                  for label, kw in [("prompt", {"language": "kk", "initial_prompt": PROMPTS["kk"]}),
-                                    ("plain", {"language": "kk"}), ("auto", {}),
-                                    ("novad", {"language": "kk", "without_timestamps": True, "condition_on_previous_text": False})]:
+                  for label, kw in [("prompt", {"language": "kk", "initial_prompt": PROMPTS["kk"]}), ("plain", {"language": "kk"})]:
                       segs, info = m.transcribe(audio, beam_size=5, **kw)
-                      print(f"RESULT {name:7s} {label:6s} {f}: " + " ".join(s.text.strip() for s in segs) + f"  [{info.language}]")
+                      print(f"RESULT {name:7s} {label:6s} {f}: " + " ".join(s.text.strip() for s in segs))
           PY
