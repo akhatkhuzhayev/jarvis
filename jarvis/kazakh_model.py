@@ -1,6 +1,6 @@
 """Қазақшаға арнайы оқытылған Whisper моделін орнату (kazakh_model.bat).
 
-Әдепкі модель: shyngys879/kazakh-whisper-large-v3-turbo (FLEURS қазақша тестінде WER ≈ 11.8%).
+Модель: CANDIDATES тізіміндегі бірінші қолжетімдісі (қазақ тіліне қосымша оқытылған Whisper).
 Ол Hugging Face-те Transformers пішімінде тұр; Джарвис faster-whisper (CTranslate2) пішімін қолданады,
 сондықтан бір рет түрлендіреміз → data/models/whisper-kk. Сосын config.json-да "whisper_model": "kazakh".
 Түрлендіруге уақытша transformers + torch (CPU) керек: ~1 ГБ жүктеу, 5–15 минут.
@@ -15,7 +15,10 @@ from pathlib import Path
 
 from . import config
 
-DEFAULT_REPO = "shyngys879/kazakh-whisper-large-v3-turbo"
+# Ретімен көреміз: біреуі жабық не өшірілген болса, келесісіне өтеміз
+CANDIDATES = ["abilmansplus/whisper-turbo-ksc2",          # large-v3-turbo, KSC2: WER ≈ 9.2%
+              "shyngys879/kazakh-whisper-large-v3-turbo",  # large-v3-turbo, FLEURS: WER ≈ 11.8%
+              "olzhasAl/whisper-large-v3-tulpar"]          # large-v3, ~900 сағат қазақша
 OUT = config.DATA / "models" / "whisper-kk"
 EXTRA = ["tokenizer.json", "preprocessor_config.json"]
 
@@ -54,7 +57,7 @@ def set_config() -> None:
 
 
 def main() -> None:
-    repo = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_REPO
+    repos = sys.argv[1:] or CANDIDATES
     print("=== Қазақша тану моделін орнату ===")
     try:
         import transformers  # noqa: F401
@@ -63,10 +66,16 @@ def main() -> None:
         print("  Түрлендіру құралдары орнатылуда (бір рет, ~1 ГБ)…", flush=True)
         pip("torch", "--index-url", "https://download.pytorch.org/whl/cpu")
         pip("transformers>=4.45", "safetensors")
-    try:
-        out = convert(repo)
-    except Exception as e:  # noqa: BLE001
-        print(f"\n✗ Сәтсіз: {e}\n  Интернетті тексеріп, қайта басыңыз.")
+    out = None
+    for repo in repos:
+        try:
+            out = convert(repo)
+            print(f"  Модель: {repo}")
+            break
+        except Exception as e:  # noqa: BLE001
+            print(f"  ✗ {repo}: {str(e)[:150]}")
+    if out is None:
+        print("\n✗ Сәтсіз. Интернетті тексеріп, қайта басыңыз.")
         sys.exit(1)
     set_config()
     print(f"\n✓ Дайын: {out}\n  config.json → \"whisper_model\": \"kazakh\". Джарвисті қайта қосыңыз.")
