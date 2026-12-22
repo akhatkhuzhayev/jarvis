@@ -12,8 +12,35 @@ HALLUCINATIONS = ("субтитр", "продолжение следует", "th
                   "редактор субтитров", "dimatorzok", "amara.org", "спасибо за просмотр", "ставьте лайк", "♪")
 
 
+def add_cuda_dlls() -> None:
+    """pip арқылы орнатылған NVIDIA кітапханаларын (cuBLAS, cuDNN) Windows-қа көрсету."""
+    import os
+    import sys
+    if sys.platform != "win32":
+        return
+    import site
+    roots = site.getsitepackages() + [site.getusersitepackages()]
+    for root in roots:
+        for lib in ("cublas", "cudnn", "cuda_nvrtc"):
+            d = os.path.join(root, "nvidia", lib, "bin")
+            if os.path.isdir(d):
+                os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+                try:
+                    os.add_dll_directory(d)
+                except OSError:
+                    pass
+
+
+def pick_model(cfg: dict, device: str) -> str:
+    m = cfg["whisper_model"]
+    if m == "auto":  # видеокарта болса — қазақшаны әлдеқайда жақсы танитын үлкен модель
+        return "medium" if device == "cuda" else "small"
+    return m
+
+
 class STT:
     def __init__(self, cfg: dict):
+        add_cuda_dlls()
         from faster_whisper import WhisperModel
         self.cfg = cfg
         device = cfg["whisper_device"]
@@ -23,9 +50,23 @@ class STT:
                 device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
             except Exception:
                 device = "cpu"
-        compute = "float16" if device == "cuda" else "int8"
-        log.info("whisper %s on %s (%s)", cfg["whisper_model"], device, compute)
-        self.model = WhisperModel(cfg["whisper_model"], device=device, compute_type=compute)
+        self.model = None
+        if device == "cuda":
+            try:
+                name = pick_model(cfg, "cuda")
+                log.info("whisper %s on cuda (float16)", name)
+                self.model = WhisperModel(name, device="cuda", compute_type="float16")
+                # Видеокарта кітапханалары (cublas64_12.dll т.б.) тек алғашқы тануда жүктеледі: қазір тексереміз
+                list(self.model.transcribe(np.zeros(16000, np.float32), language="kk")[0])
+                self.device = "cuda"
+            except Exception as e:
+                log.warning("GPU unavailable (%s); using CPU", e)
+                self.model = None
+        if self.model is None:
+            name = pick_model(cfg, "cpu")
+            log.info("whisper %s on cpu (int8)", name)
+            self.model = WhisperModel(name, device="cpu", compute_type="int8")
+            self.device = "cpu"
 
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> tuple[str, str]:
         """(мәтін, тіл). Тіл рұқсат етілгендердің бірі болмаса, әдепкі тілмен қайта танылады."""

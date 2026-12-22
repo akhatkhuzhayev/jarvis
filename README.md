@@ -72,7 +72,7 @@
 | Кілт | Не істейді |
 |---|---|
 | `effort` | `low` — жылдамырақ әрі арзанырақ, `medium` — әдепкі, `high` — ойлырақ |
-| `whisper_model` | `small` әдепкі. Қуатты компьютерде/видеокартада `medium` немесе `large-v3` — қазақшаны жақсырақ таниды |
+| `whisper_model` | `auto` әдепкі: NVIDIA видеокартасы болса `medium`, әйтпесе `small`. Қолмен: `small`, `medium`, `large-v3` |
 | `default_language` | `kk`, `ru` немесе `en` |
 | `hotkey` | Тыңдау пернесі, мысалы `ctrl+alt+j` |
 | `hud_corner` | `top-left`, `top-right`, `bottom-left`, `bottom-right` |

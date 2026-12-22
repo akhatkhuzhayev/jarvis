@@ -100,9 +100,10 @@ def main() -> None:
     else:
         print("  ✓ Микрофон жұмыс істеп тұр.")
 
-    print("\n" + "=" * 60, f"\n3) WHISPER ({cfg['whisper_model']}) — алғашқы рет модель жүктеледі, күтіңіз…\n")
+    print("\n" + "=" * 60, f"\n3) WHISPER — алғашқы рет модель жүктеледі, күтіңіз…\n")
     from .stt import STT
     stt = STT(cfg)
+    print(f"  Құрылғы: {'видеокарта (GPU) ✓' if stt.device == 'cuda' else 'процессор (CPU)'}")
     text, lang = stt.transcribe(audio)
     print(f"  Естігені ({lang}): «{text}»")
     ok, cmd = split_wake(text, cfg["wake_words"])

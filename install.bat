@@ -30,6 +30,11 @@ if not exist .venv\Scripts\python.exe (
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 ( echo Кітапханалар орнатылмады. Интернетті тексеріп, install.bat қайта басыңыз. & pause & exit /b 1 )
+where nvidia-smi >nul 2>nul && (
+  echo.
+  echo NVIDIA видеокартасы табылды. Дауысты жылдам тану үшін кітапханалар орнатылады ^(~1.2 ГБ^)...
+  ".venv\Scripts\python.exe" -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*" || echo Видеокарта кітапханалары орнатылмады - Джарвис процессормен жұмыс істейді.
+)
 if not exist config.json copy config.example.json config.json >nul
 echo.
 echo ============================================================

@@ -16,7 +16,7 @@ DEFAULTS: dict = {
     "wake_words": ["джарвис", "жарвис", "джервис", "жарбис", "чарвис", "джарвіс", "jarvis", "jervis", "djarvis"],
     "follow_up_seconds": 8,       # жауаптан кейін ояту сөзінсіз тыңдайтын уақыт
     # Дауысты тану
-    "whisper_model": "small",     # tiny/base/small/medium/large-v3; күшті компьютерде medium
+    "whisper_model": "auto",      # auto: видеокарта болса medium, әйтпесе small; немесе tiny/base/small/medium/large-v3
     "whisper_device": "auto",     # auto/cpu/cuda
     "languages": ["kk", "ru", "en"],
     "default_language": "kk",
