@@ -22,7 +22,7 @@ DEFAULTS: dict = {
     "stt_language": "auto",       # auto — тілді өзі анықтайды; "kk" — әрқашан қазақша тану (ең дәл, егер тек қазақша сөйлесеңіз)
     "kk_bias": 2.5,               # auto режимде қазақшаға басымдық (1 — басымдықсыз)
     "whisper_device": "auto",     # auto/cpu/cuda
-    "languages": ["kk", "ru", "en"],
+    "languages": ["kk", "ru"],  # ағылшынша керек болса: ["kk", "ru", "en"]
     "default_language": "kk",
     "mic_device": None,           # None — жүйенің әдепкі микрофоны
     "vad_aggressiveness": 2,      # 0..3: шулы бөлмеде 3

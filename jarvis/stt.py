@@ -35,6 +35,13 @@ def add_cuda_dlls() -> None:
 
 def pick_model(cfg: dict, device: str) -> str:
     m = cfg["whisper_model"]
+    if m == "kazakh":  # kazakh_model.bat орнатқан қазақша модель
+        from .config import DATA
+        path = DATA / "models" / "whisper-kk"
+        if (path / "model.bin").exists():
+            return str(path)
+        log.warning("kazakh model not installed (run kazakh_model.bat); using the standard model")
+        m = "auto"
     if m == "auto":  # видеокарта болса — қазақшаны әлдеқайда жақсы танитын үлкен модель
         return "large-v3" if device == "cuda" else "small"
     return m
@@ -132,7 +139,7 @@ class STT:
         segs, info = self.model.transcribe(
             audio, language=language, beam_size=5, vad_filter=False, condition_on_previous_text=False,
             initial_prompt=PROMPTS.get(language, PROMPTS["en"]), temperature=(0.0, 0.2, 0.4),
-            hotwords="Джарвис Jarvis",
+            hotwords="Джарвис",
         )
         segs = list(segs)
         text = " ".join(s.text.strip() for s in segs).strip()

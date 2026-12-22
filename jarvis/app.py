@@ -93,7 +93,10 @@ class Jarvis:
         if self.cancel.is_set():
             return  # сөзі бөлінді: қалған сөйлемдер айтылмайды
         self.recent_speech = (self.recent_speech + [normalize(text)])[-6:]
-        self.speaker.say(text, detect_lang(text, lang or self.lang))
+        voice = detect_lang(text, lang or self.lang)
+        if voice not in self.cfg["languages"]:  # мысалы, сөйлемде тек ағылшынша атау болса
+            voice = lang if lang in self.cfg["languages"] else self.cfg["default_language"]
+        self.speaker.say(text, voice)
 
     def is_echo(self, heard: str) -> bool:
         """Микрофон Джарвистің өз дауысын (динамиктен) естіді ме."""
