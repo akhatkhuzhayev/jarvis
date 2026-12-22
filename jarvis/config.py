@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
+log = logging.getLogger("jarvis.config")
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"  # жад, журнал, уақытша дыбыс файлдары
 
@@ -42,11 +44,52 @@ DEFAULTS: dict = {
 }
 
 
+def lenient_json(text: str) -> dict:
+    """Қолмен өзгертілген config.json-да жиі кездесетін қателерді кешіреді: жақшадан тыс қосылған жол,
+    жетіспейтін не артық үтір, Python-ша True/False. Әр «"кілт": мән» жолын бөлек оқиды."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    out: dict = {}
+    depth, buf = 0, ""
+    for line in text.splitlines():
+        stripped = line.strip().rstrip(",")
+        if not buf and stripped.startswith("{"):  # сыртқы ашылатын жақша
+            stripped = stripped[1:].strip()
+        delta = stripped.count("{") + stripped.count("[") - stripped.count("}") - stripped.count("]")
+        while depth + delta < 0 and stripped.endswith("}"):  # сыртқы жабылатын жақша
+            stripped, delta = stripped[:-1].rstrip().rstrip(","), delta + 1
+        if not buf and not stripped:
+            continue
+        buf = (buf + "\n" + stripped) if buf else stripped
+        depth += delta
+        if depth > 0:
+            continue
+        frag = buf.rstrip(",").replace(": True", ": true").replace(": False", ": false").replace(": None", ": null")
+        buf, depth = "", 0
+        try:
+            out.update(json.loads("{" + frag + "}"))
+        except json.JSONDecodeError:
+            log.warning("config.json: skipped unreadable line: %s", frag[:80])
+    return out
+
+
 def load() -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))
     f = ROOT / "config.json"
     if f.exists():
-        user = json.loads(f.read_text(encoding="utf-8"))
+        text = f.read_text(encoding="utf-8-sig")
+        try:
+            user = json.loads(text)
+        except json.JSONDecodeError as e:
+            user = lenient_json(text)
+            log.warning("config.json had a mistake (%s); repaired it, original saved as config.json.bak", e)
+            try:
+                (ROOT / "config.json.bak").write_text(text, encoding="utf-8")
+                f.write_text(json.dumps(user, ensure_ascii=False, indent=2), encoding="utf-8")
+            except OSError:
+                pass
         for k, v in user.items():
             if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 cfg[k].update(v)

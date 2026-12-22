@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 set "PYTHONIOENCODING=utf-8"
-echo === JARVIS орнату (нұсқа 0.6.1) ===
+echo === JARVIS орнату (нұсқа 0.6.2) ===
 echo Қалта: %CD%
 echo %CD% | find /i "OneDrive" >nul && echo ЕСКЕРТУ: қалта OneDrive ішінде. Жылдам жұмыс үшін оны C:\JARVIS қалтасына көшірген дұрыс, бірақ осылай да жұмыс істейді.
 echo.

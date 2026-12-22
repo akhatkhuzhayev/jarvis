@@ -52,3 +52,11 @@ def test_sentence_streaming():
 def test_clean_for_speech():
     assert clean_for_speech("**Дайын**, сэр: https://x.kz/a") == "Дайын, сэр:"
     assert clean_for_speech("[сілтеме](http://a.b) бар") == "сілтеме бар"
+
+
+def test_config_repairs_hand_edits():
+    from jarvis.config import lenient_json
+    broken = '{\n  "model": "claude-opus-5-6",\n  "voices": {\n    "kk": "kk-KZ-DauletNeural"\n  },\n  "city": "Astana"\n}\n"barge_in": false\n'
+    assert lenient_json(broken) == {"model": "claude-opus-5-6", "voices": {"kk": "kk-KZ-DauletNeural"},
+                                    "city": "Astana", "barge_in": False}
+    assert lenient_json('{"a": 1\n"b": True,\n}') == {"a": 1, "b": True}
