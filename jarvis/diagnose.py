@@ -57,7 +57,9 @@ def save_mic(idx: int) -> None:
 
 def main() -> None:
     import sounddevice as sd
+    from . import __version__
     cfg = config.load()
+    print(f"JARVIS нұсқасы {__version__}   ({config.ROOT})")
     print("=" * 60, "\n1) МИКРОФОНДАР\n")
     default_in = sd.default.device[0]
     for i, d in enumerate(sd.query_devices()):
