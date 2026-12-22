@@ -30,6 +30,8 @@ class Speaker:
         self.idle.set()
         self.stop_flag = threading.Event()
         self.dir = Path(tempfile.mkdtemp(prefix="jarvis_tts_"))
+        import os
+        os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
         import pygame
         pygame.mixer.init(frequency=24000)
         self.pg = pygame

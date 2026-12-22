@@ -82,10 +82,11 @@ class STT:
 
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> tuple[str, str]:
         """(мәтін, тіл). Тіл рұқсат етілгендердің бірі болмаса, әдепкі тілмен қайта танылады."""
+        audio = np.clip(np.nan_to_num(audio.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0), -1.0, 1.0)
         text, lang, bad = self._run(audio, language)
         if language is None and lang not in self.cfg["languages"]:
             text, lang, bad = self._run(audio, self.cfg["default_language"])
-        if bad or any(h in text.lower() for h in HALLUCINATIONS):
+        if bad or not any(ch.isalpha() for ch in text) or any(h in text.lower() for h in HALLUCINATIONS):
             log.info("ignored (silence/noise): %r", text)
             return "", lang
         return text, lang
