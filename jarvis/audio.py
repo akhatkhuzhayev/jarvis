@@ -64,8 +64,11 @@ class Mic:
         self.segmenter = Segmenter(lambda f: self.vad.is_speech(f, RATE))
         self._stream = None
         self.src_rate = RATE
+        self.frames = 0
+        self.name = "?"
 
     def _cb(self, indata, frames, t, status):
+        self.frames += 1
         b = bytes(indata)
         if self.src_rate != RATE:  # микрофон 16 кГц қолдамаса: 48/44.1 кГц → 16 кГц
             x = np.frombuffer(b, np.int16).astype(np.float32)
@@ -88,6 +91,25 @@ class Mic:
             self._stream = sd.RawInputStream(samplerate=self.src_rate, blocksize=self.src_rate * FRAME_MS // 1000,
                                              dtype="int16", channels=1, device=self.device, callback=self._cb)
         self._stream.start()
+        try:
+            self.name = sd.query_devices(self.device if self.device is not None else sd.default.device[0])["name"]
+        except Exception:
+            pass
+
+    def stop(self) -> None:
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+
+    def alive(self, wait: float = 2.5) -> bool:
+        """Микрофоннан шынымен дыбыс келе ме (callback шақырылды ма)."""
+        n = self.frames
+        time.sleep(wait)
+        return self.frames > n
 
     def mute(self, on: bool) -> None:
         if on:

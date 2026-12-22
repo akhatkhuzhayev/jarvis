@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+from typing import Callable
 
 import numpy as np
 
@@ -49,11 +51,33 @@ def quiet_hf() -> None:
     logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
 
 
+def _warmup(model, timeout: float = 90) -> None:
+    """Видеокарта кітапханалары алғашқы тануда жүктеледі. Қатып қалса не қате берсе — RuntimeError."""
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            list(model.transcribe(np.zeros(16000, np.float32), language="kk")[0])
+            box["ok"] = True
+        except Exception as e:  # noqa: BLE001
+            box["err"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    if "err" in box:
+        raise RuntimeError(str(box["err"]))
+    if not box.get("ok"):
+        raise RuntimeError(f"warm-up did not finish in {timeout:.0f}s")
+
+
 class STT:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, progress: Callable[[str], None] = lambda s: None):
         quiet_hf()
         add_cuda_dlls()
         from faster_whisper import WhisperModel
+
+        from .models import ensure
         self.cfg = cfg
         device = cfg["whisper_device"]
         if device == "auto":
@@ -66,19 +90,22 @@ class STT:
         if device == "cuda":
             try:
                 name = pick_model(cfg, "cuda")
+                path = ensure(name, progress)
                 log.info("whisper %s on cuda (float16)", name)
-                self.model = WhisperModel(name, device="cuda", compute_type="float16")
-                # Видеокарта кітапханалары (cublas64_12.dll т.б.) тек алғашқы тануда жүктеледі: қазір тексереміз
-                list(self.model.transcribe(np.zeros(16000, np.float32), language="kk")[0])  # noqa
-                self.device = "cuda"
+                progress("Видеокартаға жүктелуде…")
+                self.model = WhisperModel(path, device="cuda", compute_type="float16")
+                _warmup(self.model)
+                self.device, self.name = "cuda", name
             except Exception as e:
                 log.warning("GPU unavailable (%s); using CPU", e)
                 self.model = None
         if self.model is None:
             name = pick_model(cfg, "cpu")
+            path = ensure(name, progress)
             log.info("whisper %s on cpu (int8)", name)
-            self.model = WhisperModel(name, device="cpu", compute_type="int8")
-            self.device = "cpu"
+            self.model = WhisperModel(path, device="cpu", compute_type="int8")
+            self.device, self.name = "cpu", name
+        log.info("speech recognition ready: %s on %s", self.name, self.device)
 
     def transcribe(self, audio: np.ndarray, language: str | None = None) -> tuple[str, str]:
         """(мәтін, тіл). Тіл тек рұқсат етілгендердің (kk/ru/en) ішінен таңдалады, қазақшаға басымдық беріледі."""
@@ -95,6 +122,7 @@ class STT:
                 log.warning("language detection failed: %s", e)
                 language = self.cfg["default_language"]
         text, bad = self._run(audio, language)
+        log.info("recognized (%s): %r", language, text)
         if bad or not any(ch.isalpha() for ch in text) or any(h in text.lower() for h in HALLUCINATIONS):
             log.info("ignored (silence/noise): %r", text)
             return "", language

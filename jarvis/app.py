@@ -127,19 +127,39 @@ class Jarvis:
         self.follow_until = 0
         self.status("sleeping" if self.sleeping else "idle")
 
+    def progress(self, msg: str) -> None:
+        if self.hud:
+            self.hud.show(msg, 900)
+
     def load_ears(self) -> None:
         from .audio import Mic
         from .stt import STT
         self.status("thinking")
-        if self.hud:  # бірінші рет модель жүктеледі (бірнеше минут): жазу сол уақыт бойы тұрады
-            self.hud.show("Дайындалып жатырмын… (бірінші рет 2–5 минут)", 900)
-        self.stt = STT(self.cfg)
-        self.mic = Mic(self.cfg["mic_device"], self.cfg["vad_aggressiveness"])
-        self.mic.start()
+        self.progress("Дайындалып жатырмын…")
+        log.info("1/3 loading speech recognition…")
+        self.stt = STT(self.cfg, progress=self.progress)
+        log.info("2/3 opening microphone…")
+        self.mic = self.open_mic(Mic)
+        log.info("3/3 ready: say «Джарвис» (mic: %s, model: %s on %s)", self.mic.name, self.stt.name, self.stt.device)
         if self.hud:
             self.hud.show("Дайынмын. «Джарвис» деп шақырыңыз.", 8)
         self.status("idle")
         self.say(greeting(self.lang), self.lang)
+
+    def open_mic(self, Mic):
+        """Таңдалған микрофонды ашу; дыбыс келмесе — Windows-тың әдепкі микрофонына ауысу."""
+        for device in dict.fromkeys([self.cfg["mic_device"], None]):
+            try:
+                mic = Mic(device, self.cfg["vad_aggressiveness"])
+                mic.start()
+            except Exception as e:
+                log.warning("microphone %s failed to open: %s", device, e)
+                continue
+            if mic.alive():
+                return mic
+            log.warning("microphone %s gives no audio", device)
+            mic.stop()
+        raise RuntimeError("Микрофон дыбыс бермей тұр: test_mic.bat іске қосыңыз")
 
     def listen_loop(self) -> None:
         try:
@@ -147,7 +167,9 @@ class Jarvis:
         except Exception as e:
             log.exception("audio init failed")
             self.status("error")
-            self.caption(f"Микрофон/модель қатесі: {e}")
+            log.error("startup failed: %s", e)
+            if self.hud:
+                self.hud.show(f"Қате: {e}", 3600)
             return
         while self.running:
             if self.trigger.is_set():
@@ -161,6 +183,7 @@ class Jarvis:
                     self.follow_until = 0
                     self.status("sleeping" if self.sleeping else "idle")
                 continue
+            log.info("speech %.1fs", len(seg) / 16000)
             awake = self._awake()
             if self.sleeping and not awake:
                 continue
@@ -222,6 +245,11 @@ def main() -> None:
     lock = single_instance()
     if lock is None:
         print("Джарвис бұрыннан қосулы.")
+        if sys.platform == "win32":  # start.bat терезесіз: хабарды көрсетпесе, «ештеңе болмады» деп ойлайсыз
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, "Джарвис бұрыннан қосулы (оң жақ төменгі бұрыштағы шеңбер).\n"
+                                                "Қайта қосу үшін шеңберді оң жақ батырмамен басып, «Джарвисті жабу» таңдаңыз.",
+                                             "JARVIS", 0x40)
         return
     cfg = config.load()
     j = Jarvis(cfg)

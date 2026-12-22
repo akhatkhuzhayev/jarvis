@@ -24,6 +24,7 @@ def test_gpu_without_cublas_falls_back_to_cpu(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
     monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 1))
+    monkeypatch.setattr("jarvis.models.ensure", lambda name, progress=None: name)
     from jarvis.stt import STT
     stt = STT(dict(DEFAULTS))
     assert stt.device == "cpu"
@@ -47,6 +48,7 @@ def test_garbage_audio_is_sanitized(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=M))
     monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 0))
+    monkeypatch.setattr("jarvis.models.ensure", lambda name, progress=None: name)
     from jarvis.stt import STT
     stt = STT(dict(DEFAULTS))
     bad = np.array([np.nan, 1e30, -np.inf, 0.5], np.float32)
