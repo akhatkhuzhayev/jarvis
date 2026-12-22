@@ -38,7 +38,9 @@ If the user declines, accept it and do not retry.
 - If you cannot do something, say so briefly and suggest what you can do."""
 
 ERRORS = {
-    "auth": {"kk": "Сэр, API кілті жарамсыз. Баптауды тексеріңіз.", "ru": "Сэр, ключ API недействителен.", "en": "Sir, the API key is invalid."},
+    "auth": {"kk": "Сэр, API кілті жарамсыз. test_api.bat арқылы тексеріңіз.", "ru": "Сэр, ключ API недействителен.", "en": "Sir, the API key is invalid."},
+    "forbidden": {"kk": "Сэр, бұл кілтке модельге рұқсат жоқ. test_api.bat арқылы тексеріңіз.", "ru": "Сэр, у ключа нет доступа к модели.", "en": "Sir, this key has no access to the model."},
+    "nokey": {"kk": "Сэр, API кілті табылмады. setup_key.bat арқылы енгізіңіз.", "ru": "Сэр, ключ API не найден. Запустите setup_key.bat.", "en": "Sir, no API key found. Please run setup_key.bat."},
     "credit": {"kk": "Сэр, Anthropic балансы таусылған сияқты.", "ru": "Сэр, похоже, баланс Anthropic закончился.", "en": "Sir, the Anthropic balance seems to be empty."},
     "rate": {"kk": "Сэр, сұраулар тым жиі. Бір минуттан кейін қайталаңыз.", "ru": "Сэр, слишком много запросов. Повторите через минуту.", "en": "Sir, too many requests. Please try again in a minute."},
     "net": {"kk": "Сэр, интернетке қосылу мүмкін болмады.", "ru": "Сэр, нет соединения с интернетом.", "en": "Sir, I cannot reach the internet."},
@@ -121,10 +123,12 @@ class Brain:
                 if json_retries > 2:
                     return self._fail("other", lang, say)
                 continue
-            except anthropic.AuthenticationError:
+            except anthropic.AuthenticationError as e:
+                log.error("401: %s", e)
                 return self._fail("auth", lang, say)
-            except anthropic.PermissionDeniedError:
-                return self._fail("auth", lang, say)
+            except anthropic.PermissionDeniedError as e:
+                log.error("403: %s", e)
+                return self._fail("forbidden", lang, say)
             except anthropic.RateLimitError:
                 return self._fail("rate", lang, say)
             except anthropic.BadRequestError as e:
@@ -135,6 +139,9 @@ class Brain:
                 return self._fail("other", lang, say)
             except anthropic.APIConnectionError:
                 return self._fail("net", lang, say)
+            except anthropic.AnthropicError as e:  # кілт мүлде жоқ болса, SDK сұрауды жібермей тұрып қате береді
+                log.error("client error: %s", e)
+                return self._fail("nokey" if "auth" in str(e).lower() or "api_key" in str(e).lower() else "other", lang, say)
 
             if buf.strip():
                 say(buf)

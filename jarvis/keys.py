@@ -100,9 +100,63 @@ def main() -> None:
         print(" ✓ КІЛТ САҚТАЛДЫ. Енді test_mic.bat, сосын start.bat басыңыз.")
 
 
-if __name__ == "__main__":
+def check_full() -> None:
+    """test_api.bat: сақталған кілтпен Джарвис жіберетін сұраудың дәл өзін (өте қысқа) жіберіп, нақты қатені көрсету."""
+    import anthropic
+
+    from . import config
+    cfg = config.load()
+    print("=" * 60)
+    print(" JARVIS: Claude API тексеру")
+    print("=" * 60)
+    env = os.environ.get("ANTHROPIC_API_KEY")
+    key = get_key() or env
+    if env:
+        print(f" ⚠ ANTHROPIC_API_KEY айнымалысы бар: {mask(env) if extract_key(env) else 'жарамсыз пішім'}. Ол бірінші қолданылады.")
+    if not key:
+        print(" ✗ Сақталған кілт табылмады. setup_key.bat іске қосыңыз.")
+        return
+    if not extract_key(key) or extract_key(key) != key:
+        print(f" ✗ Сақталған кілттің пішімі дұрыс емес ({len(key)} таңба). setup_key.bat арқылы қайта енгізіңіз.")
+        return
+    print(f" Кілт: {mask(key)}")
+    client = anthropic.Anthropic(api_key=key, timeout=60.0)
+    print("\n 1) Кілт жарамды ма…")
     try:
-        main()
+        client.models.list(limit=1)
+        print("    ✓ Иә")
+    except anthropic.APIStatusError as e:
+        print(f"    ✗ {e.status_code}: {e.message}")
+        print("    → Console → API Keys бетінде жаңа кілт жасап, setup_key.bat арқылы енгізіңіз.")
+        return
+    except anthropic.APIConnectionError:
+        print("    ✗ Интернетке қосылу мүмкін болмады.")
+        return
+    print(f"\n 2) {cfg['model']} моделіне сұрау…")
+    try:
+        r = client.beta.messages.create(
+            model=cfg["model"], max_tokens=200, messages=[{"role": "user", "content": "Say: ready"}],
+            output_config={"effort": "low"}, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        )
+        text = "".join(b.text for b in r.content if b.type == "text").strip()
+        print(f"    ✓ Жауап: «{text[:60]}» (модель {r.model})")
+        print("\n ✓ БӘРІ ДҰРЫС. start.bat арқылы Джарвисті қосыңыз.")
+    except anthropic.APIStatusError as e:
+        print(f"    ✗ {e.status_code}: {e.message}")
+        msg = str(e.message).lower()
+        if "credit" in msg or "balance" in msg:
+            print("    → Баланс жоқ: Console → Settings → Billing бетінде $5–10 салыңыз (төлем түскенше бірнеше минут).")
+        elif "retention" in msg or "zero data" in msg:
+            print("    → Бұл модель 30 күн деректерді сақтауды талап етеді. config.json → \"model\": \"claude-opus-5-5\" деп өзгертіңіз.")
+        elif e.status_code in (403, 404):
+            print("    → Кілттің workspace-інде бұл модельге рұқсат жоқ. Console → Workspaces → модель шектеулерін тексеріңіз.")
+        print("    Осы терезенің скриншотын жіберуге болады (кілт жасырылған).")
+
+
+if __name__ == "__main__":
+    import sys
+    try:
+        check_full() if "--check" in sys.argv else main()
     except Exception as e:
         print(f"\n ✗ Қате: {type(e).__name__}: {e}")
         print("   Осы жазудың скриншотын жіберуге болады (онда кілт жоқ).")
