@@ -113,3 +113,13 @@ def test_refusal_and_pause_turn():
     said = []
     b2.ask("x", "en", Context(), said.append)
     assert said == ["I'm afraid I can't help with that, sir."]
+
+
+def test_web_search_disabled_in_console_is_dropped_and_retried():
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    err = anthropic.BadRequestError("web search is not enabled for this organization",
+                                    response=httpx2.Response(400, request=req), body=None)
+    b, c = make([err, text_resp("Иә, сэр.")])
+    assert b.ask("сәлем", "kk", Context(), lambda s: None) == "Иә, сэр."
+    assert any(t.get("name") == "web_search" for t in c.requests[0]["tools"])
+    assert not any(t.get("name") == "web_search" for t in c.requests[1]["tools"])

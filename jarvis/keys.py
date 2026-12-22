@@ -140,7 +140,6 @@ def check_full() -> None:
         )
         text = "".join(b.text for b in r.content if b.type == "text").strip()
         print(f"    ✓ Жауап: «{text[:60]}» (модель {r.model})")
-        print("\n ✓ БӘРІ ДҰРЫС. start.bat арқылы Джарвисті қосыңыз.")
     except anthropic.APIStatusError as e:
         print(f"    ✗ {e.status_code}: {e.message}")
         msg = str(e.message).lower()
@@ -151,6 +150,32 @@ def check_full() -> None:
         elif e.status_code in (403, 404):
             print("    → Кілттің workspace-інде бұл модельге рұқсат жоқ. Console → Workspaces → модель шектеулерін тексеріңіз.")
         print("    Осы терезенің скриншотын жіберуге болады (кілт жасырылған).")
+        return
+
+    print("\n 3) Джарвистің толық сұрауы (құралдар, веб-іздеу, ағын)…")
+    from .brain import Brain
+    from .tools.system import build
+    brain = Brain(cfg, build(), client=client)
+    for attempt in range(2):
+        brain.messages = [{"role": "user", "content": "Reply with one short word: ready. Do not use tools."}]
+        try:
+            r = brain.request(lambda t: None)
+            text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
+            print(f"    ✓ Жауап: «{text[:60]}» (stop: {r.stop_reason})")
+            print("\n ✓ БӘРІ ДҰРЫС. start.bat арқылы Джарвисті қосыңыз.")
+            return
+        except anthropic.APIStatusError as e:
+            print(f"    ✗ {e.status_code}: {e.message}")
+            if attempt == 0 and brain.drop_web_search(str(e)):
+                print("    → Веб-іздеу Console-да өшірулі. Онсыз қайталаймын (Джарвис мұны өзі де жасайды)…")
+                print("      Қосу үшін: platform.claude.com → Settings → Privacy → Web search → Enable.")
+                continue
+            print("    Осы терезенің скриншотын жіберіңіз (кілт жасырылған).")
+            return
+        except Exception as e:
+            print(f"    ✗ {type(e).__name__}: {e}")
+            print("    Осы терезенің скриншотын жіберіңіз (кілт жасырылған).")
+            return
 
 
 if __name__ == "__main__":

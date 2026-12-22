@@ -98,27 +98,17 @@ class Brain:
             on_status("thinking")
             buf = ""
             try:
-                with self.client.beta.messages.stream(
-                    model=self.cfg["model"],
-                    max_tokens=16000,
-                    system=SYSTEM,
-                    tools=self.tools,
-                    messages=self.messages,
-                    output_config={"effort": self.cfg["effort"]},
-                    cache_control={"type": "ephemeral"},
-                    betas=["server-side-fallback-2026-07-01"],
-                    fallbacks="default",
-                ) as stream:
-                    for event in stream:
-                        if event.type == "text":
-                            buf += event.text
-                            sents, buf = pop_sentences(buf)
-                            for s in sents:
-                                say(s)
-                    resp = stream.get_final_message()
+                def on_text(t: str) -> None:
+                    nonlocal buf
+                    buf += t
+                    sents, buf = pop_sentences(buf)
+                    for s_ in sents:
+                        say(s_)
+                resp = self.request(on_text)
                 json_retries = 0
-            except ValueError:
+            except ValueError as e:
                 # Құрал енгізуі мүлде талданбады: осы қадамды қайта сұраймыз (шектеулі)
+                log.error("stream parse error: %r", e)
                 json_retries += 1
                 if json_retries > 2:
                     return self._fail("other", lang, say)
@@ -133,6 +123,8 @@ class Brain:
                 return self._fail("rate", lang, say)
             except anthropic.BadRequestError as e:
                 log.error("bad request: %s", e)
+                if self.drop_web_search(str(e)):
+                    continue  # Console-да веб-іздеу өшірулі: онсыз қайталаймыз
                 return self._fail("credit" if "credit" in str(e).lower() else "other", lang, say)
             except anthropic.APIStatusError as e:
                 log.error("api error: %s", e)
@@ -172,6 +164,33 @@ class Brain:
         else:
             log.warning("too many steps")
         return " ".join(spoken)
+
+    def request(self, on_text: Callable[[str], None]):
+        """Claude-қа бір сұрау (ағынмен). Мәтін бөліктері on_text-ке беріледі; толық жауап қайтарылады."""
+        with self.client.beta.messages.stream(
+            model=self.cfg["model"],
+            max_tokens=16000,
+            system=SYSTEM,
+            tools=self.tools,
+            messages=self.messages,
+            output_config={"effort": self.cfg["effort"]},
+            cache_control={"type": "ephemeral"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+        ) as stream:
+            for event in stream:
+                if event.type == "text":
+                    on_text(event.text)
+            return stream.get_final_message()
+
+    def drop_web_search(self, err: str) -> bool:
+        """Қате веб-іздеуге қатысты болса, оны тізімнен алып тастау (бір рет)."""
+        e = err.lower()
+        if ("web_search" in e or "web search" in e) and any(t.get("name") == "web_search" for t in self.tools):
+            self.tools = [t for t in self.tools if t.get("name") != "web_search"]
+            log.warning("web search disabled for this session: %s", err[:200])
+            return True
+        return False
 
     def _fail(self, kind: str, lang: str, say: Callable[[str], None]) -> str:
         # Сәтсіз сұрау тарихта қалмауы керек: келесі сұрау таза басталады
