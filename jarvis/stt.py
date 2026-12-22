@@ -38,8 +38,20 @@ def pick_model(cfg: dict, device: str) -> str:
     return m
 
 
+def quiet_hf() -> None:
+    """Hugging Face жүктеу ескертулерін (symlink, HF_TOKEN) жасыру: олар зиянсыз, тек мазаны алады."""
+    import os
+    import warnings
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    os.environ.setdefault("HF_HUB_VERBOSITY", "error")
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    warnings.filterwarnings("ignore", module="huggingface_hub")
+    logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+
+
 class STT:
     def __init__(self, cfg: dict):
+        quiet_hf()
         add_cuda_dlls()
         from faster_whisper import WhisperModel
         self.cfg = cfg

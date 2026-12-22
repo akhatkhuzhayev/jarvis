@@ -14,31 +14,38 @@ from .text import split_wake
 
 
 def record(sd, device, seconds: float) -> np.ndarray:
-    """16 кГц моно жазу; микрофон 16 кГц қолдамаса, өз жиілігінде жазып түрлендіреді."""
+    """16 кГц моно жазу (int16 — барлық драйверде дұрыс). Микрофон 16 кГц қолдамаса, өз жиілігінде жазып түрлендіреді."""
     try:
-        rec = sd.rec(int(seconds * 16000), samplerate=16000, channels=1, dtype="float32", device=device)
+        rec = sd.rec(int(seconds * 16000), samplerate=16000, channels=1, dtype="int16", device=device)
         sd.wait()
-        return rec[:, 0]
+        return rec[:, 0].astype(np.float32) / 32768.0
     except Exception:
         rate = int(sd.query_devices(device, "input")["default_samplerate"])
-        rec = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="float32", device=device)
+        rec = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="int16", device=device)
         sd.wait()
-        x = rec[:, 0]
+        x = rec[:, 0].astype(np.float32) / 32768.0
         return np.interp(np.linspace(0, len(x) - 1, int(seconds * 16000)), np.arange(len(x)), x).astype(np.float32)
+
+
+def mme_inputs(sd) -> list[int]:
+    """Windows-та әр микрофон бірнеше рет (MME, DirectSound, WASAPI, WDM-KS) көрінеді. MME — ең сенімдісі."""
+    apis = sd.query_hostapis()
+    out = [i for i, d in enumerate(sd.query_devices())
+           if d["max_input_channels"] > 0 and apis[d["hostapi"]]["name"] == "MME"]
+    return out or [i for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
 
 
 def scan_inputs(sd):
     """Әр микрофоннан 1.5 секунд жазып, ең қатты еститінін табу. (нөмір, аты, деңгей) немесе None."""
     seen, best = set(), None
-    for i, d in enumerate(sd.query_devices()):
-        if d["max_input_channels"] <= 0:
-            continue
+    for i in mme_inputs(sd):
+        d = sd.query_devices(i)
         name = d["name"].strip()
         if name[:28] in seen or any(w in name.lower() for w in ("stereo mix", "стерео микшер", "what u hear", "loopback")):
             continue
         seen.add(name[:28])
         try:
-            peak = float(np.abs(record(sd, i, 1.5)).max())
+            peak = float(np.abs(np.nan_to_num(record(sd, i, 1.5))).max())
         except Exception:
             continue
         print(f"  [{i}] {name[:45]:45} деңгей {peak:.3f} {'#' * min(30, int(peak * 60))}")
@@ -63,7 +70,7 @@ def main() -> None:
     print("=" * 60, "\n1) МИКРОФОНДАР\n")
     default_in = sd.default.device[0]
     for i, d in enumerate(sd.query_devices()):
-        if d["max_input_channels"] > 0:
+        if i in mme_inputs(sd):
             mark = "  <== әдепкі" if i == default_in else ""
             print(f"  [{i}] {d['name']} ({sd.query_hostapis(d['hostapi'])['name']}){mark}")
     dev = cfg["mic_device"]
