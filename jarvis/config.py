@@ -35,6 +35,7 @@ DEFAULTS: dict = {
     "hotkey": "ctrl+alt+j",
     "show_heard": True,           # ояту сөзі танылмаса, не естігенін шеңбер астында көрсету       # ояту сөзінсіз тыңдауды бастау
     "conversation_reset_minutes": 10,
+    "en_min_prob": 0.6,           # ағылшыншаға тек Whisper анық сенімді болса ауысады
     "barge_in": True,             # Джарвис сөйлеп тұрғанда «Джарвис, тоқта» / «Джарвис, <жаңа команда>» деп бөлуге болады
     "auto_update": True,          # жаңа нұсқа шықса, Джарвис өзі айтып, рұқсат сұрайды
     "update_repo": "akhatkhuzhayev/jarvis",

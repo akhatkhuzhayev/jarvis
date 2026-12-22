@@ -60,6 +60,7 @@ class Jarvis:
         self.pending: tuple[str, str] | None = None  # бөлу кезінде айтылған жаңа команда
         self.recent_speech: list[str] = []          # өз сөзін «естіп» қалмау үшін
         self.update_info: dict | None = None
+        self.spoke_until = 0.0                      # Джарвис соңғы рет қашан сөйлеп болды
         self.brain = Brain(cfg, self.registry)
         self.ctx = Context(confirm=self.confirm, announce=self.announce, control=self.control, lang=self.lang)
         from .tts import Speaker
@@ -79,6 +80,7 @@ class Jarvis:
         if self.mic:
             if self.cfg.get("barge_in", True):
                 if not on:
+                    self.spoke_until = time.monotonic()
                     self.mic.flush_tail()  # динамиктегі соңғы жаңғырық командаға айналмасын
             else:
                 self.mic.mute(on)
@@ -111,13 +113,15 @@ class Jarvis:
 
     # ---------------------------------------------------------------- құлақ: сөйлеп тұрғанда да тыңдайды
     def ears_loop(self) -> None:
-        """Микрофонның жалғыз оқырманы. Джарвис сөйлеп тұрса — сөзін бөлу керек пе, тексереді;
-        әйтпесе бөлікті негізгі циклге береді."""
+        """Микрофонның жалғыз оқырманы. Джарвис сөйлеп тұрса (немесе бөлік оның сөзі кезінде басталса —
+        демек динамиктен шыққан өз дауысы) — тек «тоқта»/«Джарвис» сөздерін тексереді; әйтпесе командаға береді.
+        Әйтпесе Джарвис өз дауысын команда деп қабылдап, өзімен-өзі сөйлесіп кетеді."""
         while self.running:
             seg = self.mic.next_segment(timeout=0.5)
             if seg is None:
                 continue
-            if self.speaker.idle.is_set():
+            started = time.monotonic() - len(seg) / 16000
+            if self.speaker.idle.is_set() and started + 0.3 >= self.spoke_until:
                 self.segments.put(seg)
             elif self.cfg.get("barge_in", True):
                 self.check_interrupt(seg)

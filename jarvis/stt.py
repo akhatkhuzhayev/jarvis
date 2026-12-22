@@ -117,7 +117,7 @@ class STT:
             try:
                 _, _, probs = self.model.detect_language(audio)
                 language = choose_language(probs, self.cfg["languages"], self.cfg.get("kk_bias", 2.5),
-                                           self.cfg["default_language"])
+                                           self.cfg["default_language"], self.cfg.get("en_min_prob", 0.6))
             except Exception as e:
                 log.warning("language detection failed: %s", e)
                 language = self.cfg["default_language"]
@@ -149,7 +149,8 @@ PROMPTS = {
 }
 
 
-def choose_language(probs: list[tuple[str, float]], allowed: list[str], kk_bias: float, default: str) -> str:
+def choose_language(probs: list[tuple[str, float]], allowed: list[str], kk_bias: float, default: str,
+                    en_min: float = 0.6) -> str:
     """Whisper қазақшаны жиі орыс/татар/өзбек деп қателеседі: тек рұқсат етілген тілдерді салыстырып,
     қазақшаның ықтималдығын kk_bias есе күшейтеміз. Мысалы kk=0.2, ru=0.45 → 0.2×2.5=0.5 > 0.45 → kk.
     Татар, башқұрт, өзбек, қырғыз ықтималдығы да қазақшаға қосылады (дыбысы ұқсас)."""
@@ -158,5 +159,7 @@ def choose_language(probs: list[tuple[str, float]], allowed: list[str], kk_bias:
     score = {lang: p.get(lang, 0.0) for lang in allowed}
     if "kk" in score:
         score["kk"] = (score["kk"] + turkic) * kk_bias
+    if "en" in score and p.get("en", 0.0) < en_min:
+        score["en"] = 0.0  # Whisper шуды, жаңғырықты, анық емес сөзді жиі «ағылшынша» дейді: тек анық болса ғана
     best = max(score, key=score.get)
     return best if score[best] > 0 else default

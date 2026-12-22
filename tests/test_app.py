@@ -133,3 +133,30 @@ def test_random_speech_does_not_interrupt(monkeypatch):
     assert j.speaker.stopped == 0
     j.check_interrupt(np.zeros(1600, np.float32))  # «тоқта» ояту сөзінсіз де жұмыс істейді
     assert j.speaker.stopped == 1
+
+
+def test_own_voice_after_speech_is_not_a_command(monkeypatch):
+    """Динамиктен шыққан өз сөзі (сөйлеп тұрғанда басталған бөлік) командаға айналмауы керек — әйтпесе цикл."""
+    j = make_jarvis(monkeypatch, ["Of course, sir, here is more information"])
+    echo = np.zeros(32000, np.float32)  # 2 секунд: Джарвис сөзі біткенше басталған
+
+    class Mic:
+        def __init__(self):
+            self.items = [echo]
+
+        def next_segment(self, timeout=None):
+            if self.items:
+                return self.items.pop(0)
+            j.running = False
+            return None
+    j.mic = Mic()
+    j.spoke_until = time.monotonic()  # Джарвис дәл қазір сөйлеп болды
+    j.ears_loop()
+    assert j.segments.empty()
+    assert j.speaker.stopped == 0
+
+
+def test_english_needs_clear_probability():
+    from jarvis.stt import choose_language
+    assert choose_language([("en", 0.5), ("kk", 0.1), ("ru", 0.2)], ["kk", "ru", "en"], 2.5, "kk") != "en"
+    assert choose_language([("en", 0.9), ("kk", 0.02)], ["kk", "ru", "en"], 2.5, "kk") == "en"
