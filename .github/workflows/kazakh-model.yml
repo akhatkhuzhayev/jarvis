@@ -33,12 +33,15 @@ jobs:
         run: |
           edge-tts --voice kk-KZ-DauletNeural --text "Джарвис, музыканы қосшы және ертеңгі ауа райын айтып бер" --write-media kk.mp3
           edge-tts --voice kk-KZ-AigulNeural --text "Жүктемелер қалтасындағы соңғы файлды ашып, көлемін азайт" --write-media kk2.mp3
+          for f in kk kk2; do ffmpeg -loglevel error -i $f.mp3 -ar 16000 -ac 1 -f s16le $f.raw; done
           python - <<'PY'
+          import numpy as np
           from faster_whisper import WhisperModel
           from jarvis.stt import pick_model, PROMPTS
           for name, path in [("small", "small"), ("kazakh", pick_model({"whisper_model": "kazakh"}, "cpu"))]:
               m = WhisperModel(path, device="cpu", compute_type="int8")
-              for f in ("kk.mp3", "kk2.mp3"):
-                  segs, _ = m.transcribe(f, language="kk", beam_size=5, initial_prompt=PROMPTS["kk"])
+              for f in ("kk.raw", "kk2.raw"):
+                  audio = np.fromfile(f, np.int16).astype(np.float32) / 32768
+                  segs, _ = m.transcribe(audio, language="kk", beam_size=5, initial_prompt=PROMPTS["kk"])
                   print(f"RESULT {name:7s} {f}: " + " ".join(s.text.strip() for s in segs))
           PY
