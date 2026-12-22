@@ -1,0 +1,15 @@
+{
+  "model": "claude-opus-5-6",
+  "effort": "medium",
+  "whisper_model": "small",
+  "default_language": "kk",
+  "hotkey": "ctrl+alt+j",
+  "hud_corner": "bottom-right",
+  "follow_up_seconds": 8,
+  "voices": {
+    "kk": "kk-KZ-DauletNeural",
+    "ru": "ru-RU-DmitryNeural",
+    "en": "en-GB-RyanNeural"
+  },
+  "city": "Astana"
+}

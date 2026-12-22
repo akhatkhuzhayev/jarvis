@@ -1,0 +1,18 @@
+anthropic>=2.24,<3
+faster-whisper>=1.1
+sounddevice>=0.5
+webrtcvad-wheels>=2.0.14
+numpy>=1.26
+edge-tts>=7.0
+pygame>=2.6
+pyttsx3>=2.98
+keyboard>=0.13.5
+mss>=9.0
+Pillow>=10.0
+psutil>=6.0
+pyperclip>=1.9
+Send2Trash>=1.8
+keyring>=25.0
+pycaw>=20240316; sys_platform == "win32"
+comtypes>=1.4; sys_platform == "win32"
+screen-brightness-control>=0.24; sys_platform == "win32"
