@@ -42,6 +42,9 @@ jobs:
               m = WhisperModel(path, device="cpu", compute_type="int8")
               for f in ("kk.raw", "kk2.raw"):
                   audio = np.fromfile(f, np.int16).astype(np.float32) / 32768
-                  segs, _ = m.transcribe(audio, language="kk", beam_size=5, initial_prompt=PROMPTS["kk"])
-                  print(f"RESULT {name:7s} {f}: " + " ".join(s.text.strip() for s in segs))
+                  for label, kw in [("prompt", {"language": "kk", "initial_prompt": PROMPTS["kk"]}),
+                                    ("plain", {"language": "kk"}), ("auto", {}),
+                                    ("novad", {"language": "kk", "without_timestamps": True, "condition_on_previous_text": False})]:
+                      segs, info = m.transcribe(audio, beam_size=5, **kw)
+                      print(f"RESULT {name:7s} {label:6s} {f}: " + " ".join(s.text.strip() for s in segs) + f"  [{info.language}]")
           PY
