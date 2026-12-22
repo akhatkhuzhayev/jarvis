@@ -13,6 +13,48 @@ from . import config
 from .text import split_wake
 
 
+def record(sd, device, seconds: float) -> np.ndarray:
+    """16 кГц моно жазу; микрофон 16 кГц қолдамаса, өз жиілігінде жазып түрлендіреді."""
+    try:
+        rec = sd.rec(int(seconds * 16000), samplerate=16000, channels=1, dtype="float32", device=device)
+        sd.wait()
+        return rec[:, 0]
+    except Exception:
+        rate = int(sd.query_devices(device, "input")["default_samplerate"])
+        rec = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="float32", device=device)
+        sd.wait()
+        x = rec[:, 0]
+        return np.interp(np.linspace(0, len(x) - 1, int(seconds * 16000)), np.arange(len(x)), x).astype(np.float32)
+
+
+def scan_inputs(sd):
+    """Әр микрофоннан 1.5 секунд жазып, ең қатты еститінін табу. (нөмір, аты, деңгей) немесе None."""
+    seen, best = set(), None
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] <= 0:
+            continue
+        name = d["name"].strip()
+        if name[:28] in seen or any(w in name.lower() for w in ("stereo mix", "стерео микшер", "what u hear", "loopback")):
+            continue
+        seen.add(name[:28])
+        try:
+            peak = float(np.abs(record(sd, i, 1.5)).max())
+        except Exception:
+            continue
+        print(f"  [{i}] {name[:45]:45} деңгей {peak:.3f} {'#' * min(30, int(peak * 60))}")
+        if best is None or peak > best[2]:
+            best = (i, name, peak)
+    return best if best and best[2] >= 0.02 else None
+
+
+def save_mic(idx: int) -> None:
+    import json
+    f = config.ROOT / "config.json"
+    data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    data["mic_device"] = idx
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def main() -> None:
     import sounddevice as sd
     cfg = config.load()
@@ -23,23 +65,31 @@ def main() -> None:
             mark = "  <== әдепкі" if i == default_in else ""
             print(f"  [{i}] {d['name']} ({sd.query_hostapis(d['hostapi'])['name']}){mark}")
     dev = cfg["mic_device"]
-    print(f"\n  Қолданылатыны: {dev if dev is not None else 'әдепкі'}  (config.json → \"mic_device\": нөмір)")
+    print(f"\n  Қазір қолданылатыны: {dev if dev is not None else 'әдепкі'}")
+
+    print("\n" + "=" * 60, "\n1б) ҚАЙ МИКРОФОН ЕСТИДІ? ENTER басқан соң «бір, екі, үш...» деп ҮЗДІКСІЗ санай беріңіз\n")
+    input("  Дайын болсаңыз ENTER... ")
+    best = scan_inputs(sd)
+    if best is None:
+        print("\n  ⚠ Ешбір микрофон дыбыс бермеді!")
+        print("    Windows → Параметры → Конфиденциальность и защита → Микрофон:")
+        print("      «Доступ к микрофону» = Вкл, «Разрешить классическим приложениям доступ к микрофону» = Вкл.")
+        print("    Микрофон компьютерге қосулы ма, үстіндегі Mute батырмасы басылмаған ба — тексеріңіз.")
+    else:
+        idx, name, peak = best
+        if dev != idx:
+            save_mic(idx)
+            dev = idx
+            print(f"\n  ✓ Ең жақсы еститіні: [{idx}] {name} (деңгей {peak:.3f}). config.json-ға жазылды.")
+        else:
+            print(f"\n  ✓ Таңдалған микрофон жақсы естиді: [{idx}] {name} (деңгей {peak:.3f}).")
 
     print("\n" + "=" * 60, "\n2) ЖАЗУ: 3-2-1 деген соң «Джарвис, блокнотты аш» деп айтыңыз\n")
     for n in (3, 2, 1):
         print(f"  {n}…")
         time.sleep(0.7)
     print("  >>> СӨЙЛЕҢІЗ (5 секунд) <<<")
-    try:
-        rec = sd.rec(int(5 * 16000), samplerate=16000, channels=1, dtype="float32", device=dev)
-        sd.wait()
-    except Exception:
-        rate = int(sd.query_devices(dev, "input")["default_samplerate"])
-        rec = sd.rec(int(5 * rate), samplerate=rate, channels=1, dtype="float32", device=dev)
-        sd.wait()
-        x = rec[:, 0]
-        rec = np.interp(np.linspace(0, len(x) - 1, 5 * 16000), np.arange(len(x)), x)[:, None]
-    audio = rec[:, 0].astype(np.float32)
+    audio = record(sd, dev, 5)
     peak = float(np.abs(audio).max())
     print(f"\n  Ең жоғары деңгей: {peak:.3f}")
     if peak < 0.01:

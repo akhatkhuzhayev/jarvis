@@ -131,10 +131,13 @@ class Jarvis:
         from .audio import Mic
         from .stt import STT
         self.status("thinking")
-        self.caption("Дауысты тану моделі жүктелуде…")
+        if self.hud:  # бірінші рет модель жүктеледі (бірнеше минут): жазу сол уақыт бойы тұрады
+            self.hud.show("Дайындалып жатырмын… (бірінші рет 2–5 минут)", 900)
         self.stt = STT(self.cfg)
         self.mic = Mic(self.cfg["mic_device"], self.cfg["vad_aggressiveness"])
         self.mic.start()
+        if self.hud:
+            self.hud.show("Дайынмын. «Джарвис» деп шақырыңыз.", 8)
         self.status("idle")
         self.say(greeting(self.lang), self.lang)
 
