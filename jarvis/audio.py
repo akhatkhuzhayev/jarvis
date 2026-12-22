@@ -120,6 +120,10 @@ class Mic:
             self.flush()
             self.muted.clear()
 
+    def flush_tail(self) -> None:
+        """Джарвис сөйлеп болғанда: жартылай жиналған бөлікті (жаңғырық) тастау."""
+        self.segmenter.reset()
+
     def flush(self) -> None:
         while not self.q.empty():
             try:

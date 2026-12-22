@@ -51,6 +51,10 @@ ERRORS = {
 }
 
 
+class Cancelled(Exception):
+    """Пайдаланушы Джарвистің сөзін бөлді: ағынды тоқтатамыз."""
+
+
 class Brain:
     def __init__(self, cfg: dict, registry: Registry, client: anthropic.Anthropic | None = None):
         self.cfg = cfg
@@ -78,7 +82,7 @@ class Brain:
         return {"role": "user", "content": f"{ctx}\n{text}"}
 
     def ask(self, text: str, lang: str, ctx: Context, on_sentence: Callable[[str], None],
-            on_status: Callable[[str], None] = lambda s: None) -> str:
+            on_status: Callable[[str], None] = lambda s: None, cancel=None) -> str:
         """Бір команданы орындау. Сөйлемдер on_sentence арқылы ағынмен беріледі; толық жауап мәтіні қайтарылады."""
         idle = time.monotonic() - self.last > self.cfg["conversation_reset_minutes"] * 60
         # Тарих тек басынан бастап жаңартылады (ортасынан қиылмайды): бұл ойлау блоктарының шартына сай
@@ -90,6 +94,8 @@ class Brain:
         spoken: list[str] = []
 
         def say(s: str) -> None:
+            if cancel is not None and cancel.is_set():
+                return
             s = clean_for_speech(s)
             if s:
                 spoken.append(s)
@@ -102,12 +108,18 @@ class Brain:
             try:
                 def on_text(t: str) -> None:
                     nonlocal buf
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled
                     buf += t
                     sents, buf = pop_sentences(buf)
                     for s_ in sents:
                         say(s_)
                 resp = self.request(on_text)
                 json_retries = 0
+            except Cancelled:
+                # Жауап толық келмеді: тарихқа жазылмайды (келесі сұрау соңғы толық күйден жалғасады)
+                log.info("cancelled by user")
+                return " ".join(spoken)
             except ValueError as e:
                 # Құрал енгізуі мүлде талданбады: осы қадамды қайта сұраймыз (шектеулі)
                 log.error("stream parse error: %r", e)
@@ -137,6 +149,9 @@ class Brain:
                 log.error("client error: %s", e)
                 return self._fail("nokey" if "auth" in str(e).lower() or "api_key" in str(e).lower() else "other", lang, say)
 
+            if cancel is not None and cancel.is_set() and resp.stop_reason != "tool_use":
+                log.info("cancelled by user after stream")
+                return " ".join(spoken)
             if buf.strip():
                 say(buf)
             self.messages.append({"role": "assistant", "content": resp.content})
@@ -153,6 +168,12 @@ class Brain:
             if resp.stop_reason != "tool_use" or not uses:
                 break  # end_turn, max_tokens: жауап дайын, құрал іске қосылмайды
 
+            if cancel is not None and cancel.is_set():
+                # Құралдарды іске қоспаймыз; тарих дұрыс болуы үшін «тоқтатылды» нәтижелерін береміз
+                self.messages.append({"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": b.id, "content": "Cancelled: the user interrupted.", "is_error": True}
+                    for b in uses]})
+                return " ".join(spoken)
             on_status("working")
             results = []
             for b in uses:

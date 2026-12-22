@@ -123,3 +123,39 @@ def test_web_search_disabled_in_console_is_dropped_and_retried():
     assert b.ask("сәлем", "kk", Context(), lambda s: None) == "Иә, сэр."
     assert any(t.get("name") == "web_search" for t in c.requests[0]["tools"])
     assert not any(t.get("name") == "web_search" for t in c.requests[1]["tools"])
+
+
+def test_cancel_stops_stream_and_keeps_history_valid():
+    import threading
+    cancel = threading.Event()
+    b, c = make([text_resp("Бірінші сөйлем. Екінші сөйлем. Үшінші.")])
+    said = []
+
+    def on_sentence(s):
+        said.append(s)
+        cancel.set()  # бірінші сөйлемнен кейін пайдаланушы бөлді
+
+    b.ask("ұзақ әңгіме айт", "kk", Context(), on_sentence, cancel=cancel)
+    assert said == ["Бірінші сөйлем."]
+    assert [m["role"] for m in b.messages] == ["user"]  # толық емес жауап тарихқа жазылмады
+
+
+def test_cancel_before_tools_returns_cancelled_results():
+    import threading
+    cancel = threading.Event()
+    ran = []
+    t = Tool("hello", "x", {}, [], lambda: ran.append(1))
+    b, c = make([tool_resp("hello", {})], [t])
+
+    class Ctx(Context):
+        pass
+    orig = b.request
+
+    def request(on_text):
+        r = orig(on_text)
+        cancel.set()
+        return r
+    b.request = request
+    b.ask("сәлем", "kk", Context(), lambda s: None, cancel=cancel)
+    assert ran == []
+    assert b.messages[-1]["content"][0]["type"] == "tool_result" and b.messages[-1]["content"][0]["is_error"]

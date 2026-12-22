@@ -46,6 +46,9 @@ class FakeMic:
     def mute(self, on):
         pass
 
+    def flush_tail(self):
+        pass
+
     def next_segment(self, timeout=None):
         if self.queue:
             return self.queue.pop(0)
@@ -73,14 +76,14 @@ def test_full_loop_wake_word_to_spoken_answer(monkeypatch):
         def __init__(self, cfg, registry):
             pass
 
-        def ask(self, text, lang, ctx, on_sentence, on_status):
+        def ask(self, text, lang, ctx, on_sentence, on_status, cancel=None):
             asked.append((text, lang))
             on_sentence("Сағат он екі, сэр.")
             return "Сағат он екі, сэр."
 
     monkeypatch.setattr(app, "Brain", FakeBrain)
     monkeypatch.setattr(app, "warm_up", lambda: None)
-    j = app.Jarvis(dict(DEFAULTS))
+    j = app.Jarvis({**DEFAULTS, "auto_update": False})
     t = threading.Thread(target=j.listen_loop, daemon=True)
     t.start()
     for _ in range(100):
@@ -91,3 +94,42 @@ def test_full_loop_wake_word_to_spoken_answer(monkeypatch):
     assert asked == [("сағат қанша?", "kk")]  # бірінші сөйлем (ояту сөзісіз) елеусіз қалды
     assert j.speaker.said[0].startswith("Қайырлы")  # сәлемдесу
     assert "Сағат он екі, сэр." in j.speaker.said
+
+
+def make_jarvis(monkeypatch, texts):
+    FakeSTT.texts = list(texts)
+    monkeypatch.setitem(sys.modules, "jarvis.tts", types.SimpleNamespace(Speaker=FakeSpeaker))
+    monkeypatch.setattr(app, "warm_up", lambda: None)
+
+    class B:
+        def __init__(self, *a):
+            pass
+    monkeypatch.setattr(app, "Brain", B)
+    j = app.Jarvis({**DEFAULTS, "auto_update": False})
+    j.stt = FakeSTT(None)
+    j.speaker.stopped = 0
+    j.speaker.stop = lambda: setattr(j.speaker, "stopped", j.speaker.stopped + 1)
+    return j
+
+
+def test_barge_in_stop_command_and_echo(monkeypatch):
+    j = make_jarvis(monkeypatch, ["Ауа райы бүгін суық, сэр", "Джарвис, тоқта", "Джарвис, музыканы қос"])
+    j.say("Ауа райы бүгін суық, сэр. Кешке қар жауады.")
+    seg = np.zeros(1600, np.float32)
+    j.check_interrupt(seg)  # өз дауысының жаңғырығы — елемейміз
+    assert j.speaker.stopped == 0 and not j.cancel.is_set()
+    j.check_interrupt(seg)  # «Джарвис, тоқта»
+    assert j.speaker.stopped == 1 and j.cancel.is_set() and j.pending is None and j._awake()
+    j.say("бұл айтылмауы керек")
+    assert "бұл айтылмауы керек" not in j.speaker.said
+    j.cancel.clear()
+    j.check_interrupt(seg)  # «Джарвис, музыканы қос» — жаңа команда
+    assert j.pending == ("музыканы қос", "kk")
+
+
+def test_random_speech_does_not_interrupt(monkeypatch):
+    j = make_jarvis(monkeypatch, ["кеше кинода болдым", "тоқта енді"])
+    j.check_interrupt(np.zeros(1600, np.float32))
+    assert j.speaker.stopped == 0
+    j.check_interrupt(np.zeros(1600, np.float32))  # «тоқта» ояту сөзінсіз де жұмыс істейді
+    assert j.speaker.stopped == 1

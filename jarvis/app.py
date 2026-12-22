@@ -1,7 +1,9 @@
 """Джарвистің жүрегі: тыңдау → тану → ояту сөзі → ми → дауыс. Барлық бөлікті біріктіреді."""
 from __future__ import annotations
 
+import difflib
 import logging
+import queue
 import random
 import socket
 import sys
@@ -11,14 +13,21 @@ from logging.handlers import RotatingFileHandler
 
 from . import config
 from .brain import Brain
-from .text import detect_lang, parse_confirmation, split_wake
-from .tools import Context
+from .text import detect_lang, normalize, parse_confirmation, split_wake
+from .tools import Context, Tool
 from .tools.system import build, warm_up
 
 log = logging.getLogger("jarvis")
 
 ACK = {"kk": ["Иә, сэр?", "Тыңдап тұрмын, сэр.", "Қызметіңіздемін, сэр."], "ru": ["Да, сэр?", "Слушаю, сэр.", "К вашим услугам, сэр."],
        "en": ["Yes, sir?", "At your service, sir.", "Listening, sir."]}
+STOP_WORDS = {"тоқта", "тоқтат", "тоқташы", "жетеді", "болды", "үндеме", "стоп", "хватит", "замолчи", "остановись",
+              "stop", "enough", "quiet"}
+UPDATE_Q = {"kk": "Сэр, Джарвистің жаңа нұсқасы шықты: {v}. Қазір орнатайын ба?",
+            "ru": "Сэр, вышла новая версия Джарвиса: {v}. Установить сейчас?",
+            "en": "Sir, a new version of Jarvis is available: {v}. Shall I install it now?"}
+UPDATING = {"kk": "Жаңартып жатырмын, сэр. Бір минуттан соң қайта қосыламын.",
+            "ru": "Обновляюсь, сэр. Вернусь через минуту.", "en": "Updating now, sir. Back in a minute."}
 AGAIN = {"kk": "Кешіріңіз, сэр, иә ма, жоқ па?", "ru": "Простите, сэр, да или нет?", "en": "Sorry, sir, yes or no?"}
 
 
@@ -42,7 +51,15 @@ class Jarvis:
         self.mic = self.stt = self.hud = None
         self.lang = cfg["default_language"]
         self.registry = build()
+        self.registry.add(Tool(
+            "update_jarvis", "Check for a new version of Jarvis itself and install it (Jarvis restarts afterwards).",
+            {}, [], self.update_tool, dangerous=True))
         warm_up()
+        self.segments: queue.Queue = queue.Queue()  # микрофон бөліктері (Джарвис үнсіз кезде)
+        self.cancel = threading.Event()            # пайдаланушы сөзді бөлді
+        self.pending: tuple[str, str] | None = None  # бөлу кезінде айтылған жаңа команда
+        self.recent_speech: list[str] = []          # өз сөзін «естіп» қалмау үшін
+        self.update_info: dict | None = None
         self.brain = Brain(cfg, self.registry)
         self.ctx = Context(confirm=self.confirm, announce=self.announce, control=self.control, lang=self.lang)
         from .tts import Speaker
@@ -60,14 +77,71 @@ class Jarvis:
 
     def _speaking(self, on: bool) -> None:
         if self.mic:
-            self.mic.mute(on)
+            if self.cfg.get("barge_in", True):
+                if not on:
+                    self.mic.flush_tail()  # динамиктегі соңғы жаңғырық командаға айналмасын
+            else:
+                self.mic.mute(on)
         self.status("speaking" if on else ("sleeping" if self.sleeping else "listening" if self._awake() else "idle"))
 
     def _awake(self) -> bool:
         return time.monotonic() < self.follow_until
 
     def say(self, text: str, lang: str | None = None) -> None:
+        if self.cancel.is_set():
+            return  # сөзі бөлінді: қалған сөйлемдер айтылмайды
+        self.recent_speech = (self.recent_speech + [normalize(text)])[-6:]
         self.speaker.say(text, detect_lang(text, lang or self.lang))
+
+    def is_echo(self, heard: str) -> bool:
+        """Микрофон Джарвистің өз дауысын (динамиктен) естіді ме."""
+        h = normalize(heard)
+        if not h:
+            return False
+        for said in self.recent_speech:
+            if h in said or difflib.SequenceMatcher(None, h, said).ratio() > 0.6:
+                return True
+        return False
+
+    def next_segment(self, timeout: float | None = None):
+        try:
+            return self.segments.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    # ---------------------------------------------------------------- құлақ: сөйлеп тұрғанда да тыңдайды
+    def ears_loop(self) -> None:
+        """Микрофонның жалғыз оқырманы. Джарвис сөйлеп тұрса — сөзін бөлу керек пе, тексереді;
+        әйтпесе бөлікті негізгі циклге береді."""
+        while self.running:
+            seg = self.mic.next_segment(timeout=0.5)
+            if seg is None:
+                continue
+            if self.speaker.idle.is_set():
+                self.segments.put(seg)
+            elif self.cfg.get("barge_in", True):
+                self.check_interrupt(seg)
+
+    def check_interrupt(self, seg) -> None:
+        text, lang = self.stt.transcribe(seg)
+        if not text or self.is_echo(text):
+            return
+        has_wake, cmd = split_wake(text, self.cfg["wake_words"])
+        first = normalize(cmd if has_wake else text).split()[:3]
+        stop = any(w in STOP_WORDS for w in first)
+        if not (has_wake or stop):
+            return  # бөгде сөз немесе жаңғырық: сөйлей береміз
+        log.info("interrupted by: %s", text)
+        self.interrupt()
+        if has_wake and cmd and not stop:
+            self.pending = (cmd, lang if lang in self.cfg["languages"] else self.cfg["default_language"])
+        else:
+            self.follow_until = time.monotonic() + self.cfg["follow_up_seconds"]
+            self.status("listening")
+
+    def interrupt(self) -> None:
+        self.cancel.set()
+        self.speaker.stop()
 
     # ---------------------------------------------------------------- құралдарға арналған мүмкіндіктер
     def confirm(self, question: str) -> bool:
@@ -75,9 +149,11 @@ class Jarvis:
         self.caption(question)
         self.say(question)
         self.speaker.wait()
+        while not self.segments.empty():  # сұрақтан бұрын айтылған сөздер жауап емес
+            self.segments.get_nowait()
         for attempt in range(2):
             self.status("listening")
-            seg = self.mic.next_segment(timeout=7)
+            seg = self.next_segment(timeout=7)
             if seg is None:
                 return False
             text, _ = self.stt.transcribe(seg)
@@ -117,7 +193,7 @@ class Jarvis:
     def on_hotkey(self) -> None:
         """Перне немесе HUD-ты шерту: сөйлеп тұрса — тоқтатады, әйтпесе ояту сөзінсіз тыңдайды."""
         if not self.speaker.idle.is_set():
-            self.speaker.stop()
+            self.interrupt()
             return
         self.sleeping = False
         self.trigger.set()
@@ -171,13 +247,24 @@ class Jarvis:
             if self.hud:
                 self.hud.show(f"Қате: {e}", 3600)
             return
+        threading.Thread(target=self.ears_loop, daemon=True).start()
+        if self.cfg.get("auto_update", True):
+            threading.Thread(target=self.check_update, daemon=True).start()
         while self.running:
+            if self.pending:
+                cmd, lang = self.pending
+                self.pending = None
+                self.handle(cmd, lang)
+                continue
+            if self.update_info and self.speaker.idle.is_set() and not self._awake():
+                self.offer_update()
+                continue
             if self.trigger.is_set():
                 self.trigger.clear()
                 self.mic.flush()
                 self.follow_until = time.monotonic() + self.cfg["follow_up_seconds"]
                 self.status("listening")
-            seg = self.mic.next_segment(timeout=0.5)
+            seg = self.next_segment(timeout=0.5)
             if seg is None:
                 if self.follow_until and not self._awake() and self.speaker.idle.is_set():
                     self.follow_until = 0
@@ -188,7 +275,7 @@ class Jarvis:
             if self.sleeping and not awake:
                 continue
             text, lang = self.stt.transcribe(seg)
-            if not text:
+            if not text or self.is_echo(text):
                 continue
             has_wake, cmd = split_wake(text, self.cfg["wake_words"])
             log.info("heard (%s, awake=%s): %s", lang, awake, text)
@@ -211,15 +298,66 @@ class Jarvis:
         self.lang = lang
         self.caption(cmd)
         self.follow_until = 0
+        self.cancel.clear()
         try:
-            self.brain.ask(cmd, lang, self.ctx, on_sentence=lambda s: self.say(s, lang), on_status=self.status)
+            self.brain.ask(cmd, lang, self.ctx, on_sentence=lambda s: self.say(s, lang), on_status=self.status,
+                           cancel=self.cancel)
         except Exception:
             log.exception("command failed")
             self.say({"kk": "Кешіріңіз, сэр, қате шықты.", "ru": "Простите, сэр, произошла ошибка.", "en": "Apologies, sir, an error occurred."}[lang], lang)
         self.speaker.wait()
+        self.cancel.clear()
         if self.running:
             self.follow_until = time.monotonic() + self.cfg["follow_up_seconds"]
             self.status("listening")
+
+    # ---------------------------------------------------------------- автожаңарту
+    def check_update(self) -> None:
+        from . import updater
+        time.sleep(20)  # іске қосылу кезінде кедергі жасамау үшін
+        while self.running:
+            try:
+                info = updater.latest(self.cfg.get("update_repo"))
+                if updater.is_newer(info["version"]):
+                    log.info("update available: %s", info["version"])
+                    self.update_info = info
+                    return
+            except Exception as e:
+                log.info("update check skipped: %s", e)
+            time.sleep(6 * 3600)
+
+    def offer_update(self) -> None:
+        info, self.update_info = self.update_info, None
+        if self.confirm(UPDATE_Q[self.lang].format(v=info["version"])):
+            self.run_update(info)
+
+    def update_tool(self) -> str:
+        from . import updater
+        try:
+            info = updater.latest(self.cfg.get("update_repo"))
+        except updater.UpdateError as e:
+            return f"Update check failed: {e}"
+        if not updater.is_newer(info["version"]):
+            return f"Jarvis is already up to date (version {updater.__version__})."
+        threading.Thread(target=self.run_update, args=(info,), daemon=True).start()
+        return f"Installing version {info['version']}; Jarvis will restart in about a minute."
+
+    def run_update(self, info: dict) -> None:
+        from . import updater
+        self.say(UPDATING[self.lang], self.lang)
+        self.status("working")
+        try:
+            v = updater.install(info, progress=self.progress)
+        except Exception as e:
+            log.exception("update failed")
+            self.say({"kk": "Кешіріңіз, сэр, жаңарту сәтсіз болды.", "ru": "Простите, сэр, обновление не удалось.",
+                      "en": "Apologies, sir, the update failed."}[self.lang], self.lang)
+            self.progress(f"Жаңарту қатесі: {e}")
+            return
+        log.info("restarting into %s", v)
+        self.speaker.wait(15)
+        updater.restart()
+        self.stop()
 
 
 def setup_logging() -> None:
@@ -231,18 +369,24 @@ def setup_logging() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
-def single_instance() -> socket.socket | None:
-    s = socket.socket()
-    try:
-        s.bind(("127.0.0.1", 47653))
-        return s
-    except OSError:
-        return None
+def single_instance(wait: float = 0) -> socket.socket | None:
+    """Бір уақытта бір Джарвис. Жаңартудан кейін ескісі жабылғанша wait секунд күтеміз."""
+    deadline = time.monotonic() + wait
+    while True:
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", 47653))
+            return s
+        except OSError:
+            s.close()
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.5)
 
 
 def main() -> None:
     setup_logging()
-    lock = single_instance()
+    lock = single_instance(wait=30 if "--restarted" in sys.argv else 0)
     if lock is None:
         print("Джарвис бұрыннан қосулы.")
         if sys.platform == "win32":  # start.bat терезесіз: хабарды көрсетпесе, «ештеңе болмады» деп ойлайсыз
