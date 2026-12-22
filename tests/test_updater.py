@@ -18,7 +18,7 @@ def test_version_compare():
     assert not updater.is_newer("0.5.0", "0.5.0") and not updater.is_newer("", "0.5.0")
 
 
-@pytest.mark.parametrize("prefix", ["", "akhat-jarvis-abc123/"])
+@pytest.mark.parametrize("prefix", ["", "jarvis-main/"])
 def test_install_replaces_code_but_keeps_user_files(tmp_path, monkeypatch, prefix):
     root = tmp_path / "JARVIS"
     (root / "jarvis").mkdir(parents=True)
@@ -57,9 +57,8 @@ def test_rejects_foreign_or_unsafe_archives(tmp_path, monkeypatch):
     assert not (tmp_path / "evil.txt").exists()
 
 
-def test_latest_parses_release(monkeypatch):
-    body = json.dumps({"tag_name": "v0.6.0", "body": "Жаңалықтар",
-                       "assets": [{"name": "JARVIS.zip", "browser_download_url": "https://example/JARVIS.zip"}]}).encode()
+def test_latest_reads_version_from_main(monkeypatch):
+    seen = {}
 
     class R(io.BytesIO):
         def __enter__(self):
@@ -67,6 +66,19 @@ def test_latest_parses_release(monkeypatch):
 
         def __exit__(self, *a):
             return False
-    monkeypatch.setattr(updater.urllib.request, "urlopen", lambda req, timeout=0: R(body))
+
+    def urlopen(req, timeout=0):
+        seen["url"] = req.full_url
+        return R(b'"""x"""\n__version__ = "0.7.1"\n')
+    monkeypatch.setattr(updater.urllib.request, "urlopen", urlopen)
     info = updater.latest("o/r")
-    assert info == {"version": "0.6.0", "url": "https://example/JARVIS.zip", "notes": "Жаңалықтар"}
+    assert seen["url"] == "https://raw.githubusercontent.com/o/r/main/jarvis/__init__.py"
+    assert info["version"] == "0.7.1" and info["url"] == "https://codeload.github.com/o/r/zip/refs/heads/main"
+
+
+def test_private_repo_gives_clear_error(monkeypatch):
+    def urlopen(req, timeout=0):
+        raise updater.urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
+    monkeypatch.setattr(updater.urllib.request, "urlopen", urlopen)
+    with pytest.raises(updater.UpdateError, match="private"):
+        updater.latest("o/r")

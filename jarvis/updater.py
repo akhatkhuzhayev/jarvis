@@ -1,4 +1,4 @@
-"""Автожаңарту: GitHub Releases-тегі соңғы нұсқаны тексеру, жүктеу, орнату, Джарвисті қайта қосу.
+"""Автожаңарту: GitHub-тағы соңғы нұсқаны тексеру, жүктеу, орнату, Джарвисті қайта қосу.
 
 Сіздің баптауларыңыз (config.json), журнал мен жад (data/) және кітапханалар (.venv/) өзгермейді.
 Қолмен: update.bat.
@@ -25,7 +25,7 @@ log = logging.getLogger("jarvis.updater")
 
 DEFAULT_REPO = "akhatkhuzhayev/jarvis"
 KEEP = {"config.json", "data", ".venv", ".git"}
-UA = {"User-Agent": "JarvisUpdater/1.0", "Accept": "application/vnd.github+json"}
+UA = {"User-Agent": "JarvisUpdater/1.0"}
 
 
 class UpdateError(Exception):
@@ -42,21 +42,24 @@ def is_newer(remote: str, local: str = __version__) -> bool:
 
 
 def latest(repo: str | None = None, timeout: float = 15) -> dict:
-    """{"version", "url", "notes"} — соңғы релиз. Репозиторий жабық (private) болса UpdateError."""
+    """{"version", "url", "notes"} — GitHub-тағы main тармағының нұсқасы (jarvis/__init__.py).
+    Нұсқа нөмірі тек тексерілген өзгерістерден кейін көтеріледі. Репозиторий жабық (private) болса — UpdateError."""
     repo = repo or config.load().get("update_repo", DEFAULT_REPO)
-    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest", headers=UA)
+    req = urllib.request.Request(f"https://raw.githubusercontent.com/{repo}/main/jarvis/__init__.py",
+                                 headers={"User-Agent": UA["User-Agent"], "Cache-Control": "no-cache"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.load(r)
+            text = r.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise UpdateError("Релиз табылмады (репозиторий жабық немесе релиз жоқ).") from e
+            raise UpdateError("Жаңарту көзі табылмады: GitHub репозиторийі жабық (private).") from e
         raise UpdateError(f"GitHub қатесі: {e.code}") from e
     except OSError as e:
         raise UpdateError(f"Интернет жоқ: {e}") from e
-    asset = next((a for a in data.get("assets", []) if a.get("name", "").lower().endswith(".zip")), None)
-    url = asset["browser_download_url"] if asset else data.get("zipball_url")
-    return {"version": data.get("tag_name", "").lstrip("v"), "url": url, "notes": (data.get("body") or "")[:500]}
+    m = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+    if not m:
+        raise UpdateError("Нұсқа нөмірі табылмады.")
+    return {"version": m.group(1), "url": f"https://codeload.github.com/{repo}/zip/refs/heads/main", "notes": ""}
 
 
 def _download(url: str, dest: Path, progress: Callable[[str], None]) -> None:
@@ -147,7 +150,7 @@ def main() -> None:
     if not is_newer(info["version"]):
         print(f"✓ Сізде ең соңғы нұсқа ({info['version'] or __version__}).")
         return
-    print(f"Жаңа нұсқа: {info['version']}\n{info['notes']}\n")
+    print(f"Жаңа нұсқа: {info['version']}\n")
     if input("Орнатайын ба? (y/n): ").strip().lower() not in ("y", "yes", "иә", "да", "д"):
         return
     try:
